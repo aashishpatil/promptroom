@@ -1,0 +1,19 @@
+# Build & Xcode artifacts
+.xcode-build/
+.spm-cache/
+.build/
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+PromptRoom.app/
+PromptRoom.dmg
+PromptRoom.dmg.sha256
+dist/
+
+# LoRA weights (fetched via ./scripts/fetch_adapter.sh from GitHub Releases)
+Resources/CoreImageAdapter/adapters.safetensors
+Resources/CoreImageAdapter/adapters.safetensors.sha256
+
+# macOS clutter
+.DS_Store
+*.log
