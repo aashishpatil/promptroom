@@ -10,7 +10,10 @@ struct SceneLayersDrawerView: View {
     let activeDepthMask: DepthRangeMask?
     let isShowingDepthHeatmap: Bool
     let detectedObjectLayers: [DetectedObjectLayer]
+    let customObjectLayers: [DetectedObjectLayer]
     let isDetectingObjects: Bool
+    let isIsolatingCustomObject: Bool
+    @Binding var customObjectQueryText: String
     let activeObjectMask: ObjectLayerMask?
     let isShowingMaskOverlay: Bool
     let isLoadingMaskOverlay: Bool
@@ -26,6 +29,8 @@ struct SceneLayersDrawerView: View {
     let onOpenDepthTool: () -> Void
     let onToggleDepthHeatmap: () -> Void
     let onDetectNB3Objects: () -> Void
+    let onIsolateCustomObject: (String) -> Void
+    let onRemoveCustomObject: (DetectedObjectLayer) -> Void
     let onSelectDetectedObject: (DetectedObjectLayer) -> Void
     let onOpenObjectsTool: () -> Void
     let onBeginDrawMask: () -> Void
@@ -449,10 +454,10 @@ struct SceneLayersDrawerView: View {
             }
         }
 
-        // 4. NB3 Object Layers
+        // 4. NB3 Auto-Detected Object Layers
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text("OBJECT LAYERS")
+                Text("AUTO-DETECTED OBJECTS")
                     .font(.system(size: 9, weight: .bold, design: .monospaced))
                     .foregroundStyle(PromptRoomTheme.textTertiary)
                 Spacer()
@@ -470,7 +475,7 @@ struct SceneLayersDrawerView: View {
                             .foregroundStyle(PromptRoomTheme.textSecondary)
                     }
                     .buttonStyle(.plain)
-                    .disabled(isDetectingObjects)
+                    .disabled(isDetectingObjects || isIsolatingCustomObject || isProcessing)
                 }
             }
 
@@ -494,46 +499,152 @@ struct SceneLayersDrawerView: View {
                     .background(PromptRoomTheme.emerald, in: RoundedRectangle(cornerRadius: 7))
                 }
                 .buttonStyle(.plain)
-                .disabled(isDetectingObjects || isProcessing)
+                .disabled(isDetectingObjects || isIsolatingCustomObject || isProcessing)
                 .padding(8)
                 .background(PromptRoomTheme.cardBg, in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(PromptRoomTheme.hairline, lineWidth: 1))
             } else {
                 VStack(spacing: 4) {
                     ForEach(detectedObjectLayers) { layer in
-                        let isSelected = (activeObjectMask?.objectID == layer.id)
-                        Button {
-                            onSelectDetectedObject(layer)
-                        } label: {
-                            HStack(spacing: 7) {
-                                Circle()
-                                    .fill(PromptRoomTheme.color(fromHex: layer.hexColor))
-                                    .frame(width: 7, height: 7)
-                                Text(layer.label)
-                                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
-                                    .foregroundStyle(isSelected ? PromptRoomTheme.textPrimary : PromptRoomTheme.textSecondary)
-                                    .lineLimit(1)
-                                Spacer()
-                                Text("\(max(1, Int((layer.coverageFraction * 100).rounded())))%")
-                                    .font(.system(size: 9.5, design: .monospaced))
-                                    .foregroundStyle(PromptRoomTheme.textTertiary)
-                            }
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 6)
-                            .background(
-                                isSelected ? PromptRoomTheme.emerald.opacity(0.18) : PromptRoomTheme.cardBg,
-                                in: RoundedRectangle(cornerRadius: 7)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 7)
-                                    .stroke(isSelected ? PromptRoomTheme.emerald.opacity(0.55) : PromptRoomTheme.hairline, lineWidth: 1)
-                            )
-                        }
-                        .buttonStyle(.plain)
+                        objectLayerRow(layer, removable: false)
                     }
                 }
             }
         }
+
+        // 5. NB3 Custom Found Object Masks (Referring Segmentation)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("CUSTOM MASKS")
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundStyle(PromptRoomTheme.textTertiary)
+                Spacer()
+                if !customObjectLayers.isEmpty {
+                    Button(action: onOpenObjectsTool) {
+                        Text("Feather")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(PromptRoomTheme.emerald)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            customObjectMaskInput
+
+            if !customObjectLayers.isEmpty {
+                VStack(spacing: 4) {
+                    ForEach(customObjectLayers) { layer in
+                        objectLayerRow(layer, removable: true)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func objectLayerRow(_ layer: DetectedObjectLayer, removable: Bool) -> some View {
+        let isSelected = (activeObjectMask?.objectID == layer.id)
+        HStack(spacing: 4) {
+            Button {
+                onSelectDetectedObject(layer)
+            } label: {
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(PromptRoomTheme.color(fromHex: layer.hexColor))
+                        .frame(width: 7, height: 7)
+                    Text(layer.label)
+                        .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? PromptRoomTheme.textPrimary : PromptRoomTheme.textSecondary)
+                        .lineLimit(1)
+                    Spacer()
+                    Text("\(max(1, Int((layer.coverageFraction * 100).rounded())))%")
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(PromptRoomTheme.textTertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if removable {
+                Button {
+                    onRemoveCustomObject(layer)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(PromptRoomTheme.textTertiary)
+                        .frame(width: 16, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Remove \(layer.label) mask")
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(
+            isSelected ? PromptRoomTheme.emerald.opacity(0.18) : PromptRoomTheme.cardBg,
+            in: RoundedRectangle(cornerRadius: 7)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .stroke(isSelected ? PromptRoomTheme.emerald.opacity(0.55) : PromptRoomTheme.hairline, lineWidth: 1)
+        )
+    }
+
+    private var customObjectMaskInput: some View {
+        let trimmedQuery = customObjectQueryText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isBusy = isDetectingObjects || isIsolatingCustomObject || isProcessing
+
+        return HStack(spacing: 5) {
+            Image(systemName: "sparkle.magnifyingglass")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(PromptRoomTheme.emerald.opacity(0.85))
+
+            TextField("Find mask (e.g. boats)…", text: $customObjectQueryText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 10.5))
+                .foregroundStyle(PromptRoomTheme.textPrimary)
+                .disabled(isBusy)
+                .onSubmit {
+                    guard !trimmedQuery.isEmpty, !isBusy else { return }
+                    onIsolateCustomObject(trimmedQuery)
+                }
+
+            Button {
+                onIsolateCustomObject(trimmedQuery)
+            } label: {
+                Group {
+                    if isIsolatingCustomObject {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .scaleEffect(0.65)
+                            .frame(width: 16, height: 14)
+                    } else {
+                        Text("Find")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3.5)
+                .foregroundStyle(
+                    (!trimmedQuery.isEmpty && !isBusy) ? .white : PromptRoomTheme.textTertiary
+                )
+                .background(
+                    (!trimmedQuery.isEmpty && !isBusy) ? PromptRoomTheme.emerald : PromptRoomTheme.controlBg,
+                    in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(trimmedQuery.isEmpty || isBusy)
+            .help("Isolate a custom object mask with Nano Banana 3")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(PromptRoomTheme.cardBg, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .stroke(PromptRoomTheme.hairline, lineWidth: 1)
+        )
     }
 
     @ViewBuilder

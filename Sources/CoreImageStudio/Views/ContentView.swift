@@ -45,7 +45,10 @@ struct ContentView: View {
                     activeDepthMask: viewModel.activeDepthMask,
                     isShowingDepthHeatmap: viewModel.isShowingDepthHeatmap,
                     detectedObjectLayers: viewModel.detectedObjectLayers,
+                    customObjectLayers: viewModel.customObjectLayers,
                     isDetectingObjects: viewModel.isDetectingObjects,
+                    isIsolatingCustomObject: viewModel.isIsolatingCustomObject,
+                    customObjectQueryText: $viewModel.customObjectQueryText,
                     activeObjectMask: viewModel.activeObjectMask,
                     isShowingMaskOverlay: viewModel.isShowingMaskOverlay,
                     isLoadingMaskOverlay: viewModel.isLoadingMaskOverlay,
@@ -60,6 +63,8 @@ struct ContentView: View {
                     onOpenDepthTool: { viewModel.beginDepthTool() },
                     onToggleDepthHeatmap: { viewModel.toggleDepthHeatmapPreview() },
                     onDetectNB3Objects: { viewModel.detectNB3ObjectLayers() },
+                    onIsolateCustomObject: { query in viewModel.isolateCustomObjectLayer(query) },
+                    onRemoveCustomObject: { layer in viewModel.removeCustomObjectLayer(layer) },
                     onSelectDetectedObject: { layer in viewModel.selectDetectedObject(layer) },
                     onOpenObjectsTool: { viewModel.beginObjectsTool() },
                     onBeginDrawMask: { viewModel.beginMaskTool() },
@@ -127,7 +132,7 @@ struct ContentView: View {
                         }
                     }
                 ),
-                detectedObjectLayers: viewModel.detectedObjectLayers,
+                detectedObjectLayers: viewModel.allObjectLayers,
                 isDetectingObjects: viewModel.isDetectingObjects,
                 activeObjectMask: Binding(
                     get: { viewModel.activeObjectMask },

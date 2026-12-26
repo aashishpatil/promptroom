@@ -105,12 +105,33 @@ final class StudioViewModel {
             }
         }
     }
+    var customObjectLayers: [DetectedObjectLayer] = [] {
+        didSet {
+            if oldValue != customObjectLayers {
+                refreshAvailableMaskOverlayTargets()
+            }
+        }
+    }
     var isDetectingObjects: Bool = false
+    var isIsolatingCustomObject: Bool = false
     var activeObjectMask: ObjectLayerMask? = nil
     var inspectedObjectMask: ObjectLayerMask? = nil
     var customObjectQueryText: String = ""
 
-    var hasDetectedObjects: Bool { !detectedObjectLayers.isEmpty }
+    /// Combined custom + auto-detected object layers for prompt context, mask lookup, and inspector sheets.
+    var allObjectLayers: [DetectedObjectLayer] {
+        var result: [DetectedObjectLayer] = []
+        var seen: Set<String> = []
+        for layer in customObjectLayers where seen.insert(layer.id).inserted {
+            result.append(layer)
+        }
+        for layer in detectedObjectLayers where seen.insert(layer.id).inserted {
+            result.append(layer)
+        }
+        return result
+    }
+
+    var hasDetectedObjects: Bool { !allObjectLayers.isEmpty }
 
     var hasAppliedCrop: Bool {
         guard let crop = appliedCropRect else { return false }
@@ -1020,8 +1041,8 @@ final class StudioViewModel {
         inspectedDepthMask = nil
         inspectedObjectMask = nil
 
-        if !detectedObjectLayers.isEmpty {
-            if activeObjectMask == nil, let first = detectedObjectLayers.first {
+        if !allObjectLayers.isEmpty {
+            if activeObjectMask == nil, let first = allObjectLayers.first {
                 activeObjectMask = ObjectLayerMask(layer: first)
             }
             if let active = activeObjectMask {
@@ -1171,7 +1192,7 @@ final class StudioViewModel {
     /// 1-call Nano Banana 3 object detection: fetches flat-color segmentation map + JSON labels,
     /// extracts & edge-snaps every detected object via `CIGuidedFilter`, and caches them locally.
     func detectNB3ObjectLayers() {
-        guard !isDetectingObjects else { return }
+        guard !isDetectingObjects && !isIsolatingCustomObject else { return }
         guard GeminiSettingsStore.hasAPIKey() else {
             isShowingGeminiSettings = true
             errorMessage = "Add your BYOK Gemini API key to detect object layers with Nano Banana 3."
@@ -1179,6 +1200,7 @@ final class StudioViewModel {
         }
         let (maskID, cleanBase) = uncroppedMaskSourceForNB3()
         guard originalCIImage != nil else { return }
+        let preservedCustomIDs = Set(customObjectLayers.map(\.id))
 
         errorMessage = nil
         successMessage = nil
@@ -1196,7 +1218,8 @@ final class StudioViewModel {
                     rawSegImage: result.rawSegmentationImage,
                     entries: result.entries,
                     guideImage: cleanBase,
-                    sourceID: maskID
+                    sourceID: maskID,
+                    preservingIDs: preservedCustomIDs
                 )
                 guard let self else { return }
                 if verified.isEmpty {
@@ -1222,7 +1245,7 @@ final class StudioViewModel {
     /// Referring segmentation for a specific user-typed object (e.g., "jacket", "coffee cup", "sky").
     func isolateCustomObjectLayer(_ rawQuery: String) {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty, !isDetectingObjects else { return }
+        guard !query.isEmpty, !isDetectingObjects, !isIsolatingCustomObject else { return }
         guard GeminiSettingsStore.hasAPIKey() else {
             isShowingGeminiSettings = true
             errorMessage = "Add your BYOK Gemini API key to isolate objects with Nano Banana 3."
@@ -1233,12 +1256,12 @@ final class StudioViewModel {
 
         errorMessage = nil
         successMessage = nil
-        isDetectingObjects = true
+        isIsolatingCustomObject = true
 
         Task { [weak self] in
             defer {
                 Task { @MainActor [weak self] in
-                    self?.isDetectingObjects = false
+                    self?.isIsolatingCustomObject = false
                 }
             }
             do {
@@ -1247,8 +1270,12 @@ final class StudioViewModel {
                     objectPrompt: query
                 )
                 let slug = GeminiImageEditService.slugify(query)
-                let objID = "object:\(slug)"
-                let paletteIdx = (self?.detectedObjectLayers.count ?? 0) % GeminiImageEditService.segmentationPalette.count
+                let autoIDs = Set(self?.detectedObjectLayers.map(\.id) ?? [])
+                var objID = "object:\(slug)"
+                if autoIDs.contains(objID) {
+                    objID = "object:\(slug)_custom"
+                }
+                let paletteIdx = (self?.allObjectLayers.count ?? 0) % GeminiImageEditService.segmentationPalette.count
                 let hex = GeminiImageEditService.segmentationPalette[paletteIdx].hex
                 let prettyLabel = query.prefix(1).uppercased() + query.dropFirst()
 
@@ -1266,10 +1293,10 @@ final class StudioViewModel {
                     return
                 }
                 self.sessionCloudRunCount += 1
-                if let existingIdx = self.detectedObjectLayers.firstIndex(where: { $0.id == layer.id }) {
-                    self.detectedObjectLayers[existingIdx] = layer
+                if let existingIdx = self.customObjectLayers.firstIndex(where: { $0.id == layer.id }) {
+                    self.customObjectLayers[existingIdx] = layer
                 } else {
-                    self.detectedObjectLayers.insert(layer, at: 0)
+                    self.customObjectLayers.insert(layer, at: 0)
                 }
                 self.customObjectQueryText = ""
                 self.selectDetectedObject(layer)
@@ -1281,6 +1308,18 @@ final class StudioViewModel {
             } catch {
                 self?.errorMessage = error.localizedDescription
             }
+        }
+    }
+
+    func removeCustomObjectLayer(_ layer: DetectedObjectLayer) {
+        customObjectLayers.removeAll { $0.id == layer.id }
+        if activeObjectMask?.objectID == layer.id {
+            clearActiveObjectMask()
+        } else if isShowingMaskOverlay && selectedMaskOverlayTarget == layer.id {
+            isShowingMaskOverlay = false
+            maskOverlayTask?.cancel()
+            maskOverlayNSImage = nil
+            isLoadingMaskOverlay = false
         }
     }
 
@@ -1667,7 +1706,9 @@ final class StudioViewModel {
         isShowingDepthHeatmap = false
         lastSampledDepth = nil
         detectedObjectLayers.removeAll()
+        customObjectLayers.removeAll()
         isDetectingObjects = false
+        isIsolatingCustomObject = false
         activeObjectMask = nil
         inspectedObjectMask = nil
         customObjectQueryText = ""
@@ -1995,7 +2036,7 @@ final class StudioViewModel {
                 if hasDepthMap {
                     availableLayers.append(contentsOf: ["depth:near", "depth:mid", "depth:far"])
                 }
-                for obj in detectedObjectLayers where !availableLayers.contains(obj.id) {
+                for obj in allObjectLayers where !availableLayers.contains(obj.id) {
                     availableLayers.append(obj.id)
                 }
             }
@@ -2238,7 +2279,7 @@ final class StudioViewModel {
                 }
                 if stepsToApply[idx].objectMask == nil,
                    tgt.hasPrefix("object:"),
-                   let matchedLayer = detectedObjectLayers.first(where: { $0.id == tgt }) {
+                   let matchedLayer = allObjectLayers.first(where: { $0.id == tgt }) {
                     stepsToApply[idx].objectMask = ObjectLayerMask(layer: matchedLayer)
                     didModifyStepMasks = true
                 }
@@ -2991,7 +3032,7 @@ final class StudioViewModel {
             if let active = activeObjectMask, active.objectID == target {
                 return active
             }
-            if let layer = detectedObjectLayers.first(where: { $0.id == target }) {
+            if let layer = allObjectLayers.first(where: { $0.id == target }) {
                 return ObjectLayerMask(layer: layer)
             }
             return nil
@@ -3121,7 +3162,7 @@ final class StudioViewModel {
     private func refreshAvailableMaskOverlayTargets() {
         var ordered: [String] = []
         var seen: Set<String> = []
-        for obj in detectedObjectLayers {
+        for obj in allObjectLayers {
             if seen.insert(obj.id).inserted {
                 ordered.append(obj.id)
             }

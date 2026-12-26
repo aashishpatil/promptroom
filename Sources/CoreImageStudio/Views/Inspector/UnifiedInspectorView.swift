@@ -194,7 +194,7 @@ struct UnifiedInspectorView: View {
                 customMaskLabel: (viewModel.activeCustomMask?.isValid == true) ? viewModel.activeCustomMask?.badgeLabel.capitalized : nil,
                 hasDepthMap: viewModel.hasDepthMap,
                 activeDepthLabel: (viewModel.hasDepthMap && viewModel.activeDepthMask?.isValid == true) ? viewModel.activeDepthMask?.shortPresetLabel : nil,
-                detectedObjects: viewModel.detectedObjectLayers,
+                detectedObjects: viewModel.allObjectLayers,
                 initialTarget: {
                     if viewModel.activeCustomMask?.isValid == true { return "region" }
                     if let om = viewModel.activeObjectMask, om.isValid { return om.objectID }

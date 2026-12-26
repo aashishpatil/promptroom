@@ -194,7 +194,8 @@ actor CoreImageProcessor {
         entries: [ObjectSegmentationEntry],
         guideImage: CIImage,
         sourceID: UUID,
-        registeredCropRect: NormalizedRect? = nil
+        registeredCropRect: NormalizedRect? = nil,
+        preservingIDs: Set<String> = []
     ) -> [DetectedObjectLayer] {
         let extent = guideImage.extent
         guard !extent.isEmpty else { return [] }
@@ -208,6 +209,7 @@ actor CoreImageProcessor {
 
         let rawCtx = rawLinearCIContext
 
+        var usedIDs = preservingIDs
         var verified: [DetectedObjectLayer] = []
         for entry in entries {
             guard let refined = MetalFilterEngine.shared.extractAndRefineObjectMask(
@@ -224,14 +226,24 @@ actor CoreImageProcessor {
             // Ignore empty/phantom palette entries (< 0.25% of frame)
             guard coverage >= 0.0025 else { continue }
 
+            var resolvedID = entry.id
+            if usedIDs.contains(resolvedID) {
+                var suffix = 2
+                while usedIDs.contains("\(entry.id)_\(suffix)") {
+                    suffix += 1
+                }
+                resolvedID = "\(entry.id)_\(suffix)"
+            }
+            usedIDs.insert(resolvedID)
+
             if let cg = rawCtx.createCGImage(refined, from: extent, format: .RGBA8, colorSpace: nil) {
-                cachedObjectMasks[entry.id] = CIImage(cgImage: cg, options: [.colorSpace: NSNull()])
+                cachedObjectMasks[resolvedID] = CIImage(cgImage: cg, options: [.colorSpace: NSNull()])
             } else {
-                cachedObjectMasks[entry.id] = refined
+                cachedObjectMasks[resolvedID] = refined
             }
 
             verified.append(DetectedObjectLayer(
-                id: entry.id,
+                id: resolvedID,
                 label: entry.label,
                 hexColor: entry.hexColor,
                 coverageFraction: coverage
