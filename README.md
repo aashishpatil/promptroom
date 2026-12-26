@@ -6,33 +6,35 @@ A macOS photo editor that translates plain-English prompts into editable Apple C
 
 ---
 
-## What can you do?
+## Description
 
-### Locally on the Mac
-- Access over 120 Core Image filters and custom Metal shaders (individually or in combinations) using prompts that run locally.
-- Apply local filters to the whole image, to automatically detected masks (Face, Subject, Pet, Background), or to a manually selected area with the lasso tool.
-- Fine-tune any filter manually with sliders until you get the exact look you want.
-- Layer filters non-destructively and toggle individual filters on or off with a click to compare results.
+### Access over 120 image filters on your Mac
+Your Mac ships with over 120 image editing filters. It's hard to know every filter available. PromptRoom lets you describe the look you want and translates your prompt into Core Image and custom Metal filters that run locally on your Mac.
 
-### Mix Generative Features (Optional)
-If you bring your own Gemini API key, Nano Banana 3 APIs can be used to:
-- Add or remove elements in the image (including within a lasso selection).
-- Fetch depth masks and object layers, then apply local filters to those layers with slider control.
+### Hand-tune selected filters
+AI image editing can sometimes be imprecise. Once filters are selected, you can fine-tune them with sliders until you get the exact look you want—and layer or toggle individual filters on and off with a click.
 
-### Gemma as a Router
-When a Gemini API key is configured, the local Gemma model also acts as a router—automatically choosing between local Core Image filters and generative edits depending on your prompt.
+### Selective Editing
+- Prompts and filters can be applied to the whole image or to automatic masks (Face, Subject, Pet, Background, Sky, …).
+- A lasso tool lets you select specific areas of an image to apply filters to.
 
----
+### Optional Generative Editing
+While all of the above runs locally on your Mac, you can optionally layer generative editing with a Gemini API key:
+- Select dynamic masks (for example, `"All boats"`) or depth layers that would be tedious to mask manually, then adjust them with local filters.
+- Run generative edits on the whole image or inside a lasso selection.
 
-## What was done
+### For the Creator or Developer
+Once you have the look, copy the JSON or Swift code to reconstruct the Core Image filter chain in your own app.
 
-Gemma 4 was fine-tuned (as an MLX LoRA adapter) on Apple's Core Image Filter API and a set of custom Metal shaders. Antigravity and Gemini were used to build the training data and run the fine-tuning workflow.
+### Behind the Scenes
+A local Gemma 4 model was fine-tuned on Apple's `CIFilter` (Core Image Filter) API and custom Metal shaders. Gemma translates your prompt into filter calls—including identifying which masks to apply them to.
 
-Core Image exposes over 120 filter APIs with custom, often hard-to-discover parameters. Gemma was trained on these APIs to output a `CIFilter` (or combination of filters) with reasonable starting parameter values, which you can then fine-tune directly in the app.
+Gemma was also tuned to act as a router, deciding whether an edit can be handled locally or requires generative APIs (Gemini Nano Banana 3).
 
-## Why was this created?
+Google Antigravity and Gemini were primarily used to fine-tune Gemma and build the app.
 
-I wanted to learn fine-tuning hands-on and needed a concrete project. I had used `CIFilter` many years ago and remembered how challenging the documentation and parameters were to work with—so mapping plain English to editable Core Image pipelines felt like a good problem to try.
+### Motivation
+I was looking to learn fine-tuning with a useful project. I had used `CIFilter` many years back and found the documentation challenging to use. The initial idea was to build a chat interface over the `CIFilter` docs, and it evolved into an app.
 
 ---
 
