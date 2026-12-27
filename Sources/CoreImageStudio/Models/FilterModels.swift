@@ -497,6 +497,44 @@ struct FilterStep: Identifiable, Codable, Equatable, Sendable {
             objectMask: objectMask
         )
     }
+
+    /// Splits an optional leading `"!"` negative-mask prefix from a canonical target string.
+    static func unwrapInvertedTarget(_ rawTarget: String) -> (baseTarget: String, isInverted: Bool) {
+        if rawTarget.hasPrefix("!") {
+            return (String(rawTarget.dropFirst()), true)
+        }
+        return (rawTarget, false)
+    }
+
+    /// Returns the inverted counterpart of a target scope (`subject` ↔ `background`, `x` ↔ `!x`, `full` unchanged).
+    static func toggledInvertedTarget(_ rawTarget: String) -> String {
+        switch rawTarget {
+        case "full":
+            return "full"
+        case "subject":
+            return "background"
+        case "background":
+            return "subject"
+        default:
+            if rawTarget.hasPrefix("!") {
+                return String(rawTarget.dropFirst())
+            }
+            return "!\(rawTarget)"
+        }
+    }
+
+    /// Whether this step targets a maskable region that can be inverted.
+    var canInvertMask: Bool {
+        objectMask != nil || depthMask != nil || customMask != nil || target != "full"
+    }
+
+    /// Whether this step's mask is currently acting as a negative (outside) mask.
+    var isMaskInverted: Bool {
+        if let om = objectMask { return om.isInverted }
+        if let dm = depthMask { return dm.isInverted }
+        if let cm = customMask { return cm.isInverted }
+        return target.hasPrefix("!")
+    }
 }
 
 /// Live download telemetry for first-run Gemma 4 E4B model acquisition.

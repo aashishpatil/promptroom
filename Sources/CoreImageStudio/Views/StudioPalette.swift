@@ -32,6 +32,9 @@ enum PromptRoomTheme {
     static let slateTagText  = Color(red: 0.784, green: 0.800, blue: 0.847) // #C8CCD8
 
     static func maskDisplayLabel(for target: String) -> String {
+        if target.hasPrefix("!") {
+            return "OUTSIDE \(maskDisplayLabel(for: String(target.dropFirst())))"
+        }
         if target == "top" { return "SKY" }
         if target == "region" { return "REGION" }
         if target == "depth:map" { return "DEPTH MAP" }

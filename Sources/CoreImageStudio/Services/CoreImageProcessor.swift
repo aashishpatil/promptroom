@@ -413,15 +413,70 @@ actor CoreImageProcessor {
         return Double(pixel[0]) / 255.0
     }
 
-    /// Helper to resolve a step's effective `DepthRangeMask` from either explicit `step.depthMask` or `"depth:near|mid|far"` targets.
+    /// Helper to resolve a step's effective `DepthRangeMask` from either explicit `step.depthMask` or `"depth:near|mid|far"` (optionally prefixed with `"!"`).
     private nonisolated static func resolvedDepthMask(for target: String, explicit: DepthRangeMask?) -> DepthRangeMask? {
         if let explicit, explicit.isValid { return explicit }
-        switch target.lowercased() {
-        case "depth:near": return .near
-        case "depth:mid":  return .mid
-        case "depth:far":  return .far
+        let (baseTarget, isInverted) = FilterStep.unwrapInvertedTarget(target.lowercased())
+        var resolved: DepthRangeMask
+        switch baseTarget {
+        case "depth:near": resolved = .near
+        case "depth:mid":  resolved = .mid
+        case "depth:far":  resolved = .far
         default:           return nil
         }
+        resolved.isInverted = isInverted
+        return resolved
+    }
+
+    private nonisolated func invertGrayscaleMask(_ mask: CIImage, extent: CGRect) -> CIImage {
+        CIFilter(name: "CIColorInvert", parameters: [
+            kCIInputImageKey: mask
+        ])?.outputImage?.cropped(to: extent) ?? mask
+    }
+
+    /// Composites `filtered` over `currentImage` through `mask` (white = apply filter, black = preserve original).
+    /// When `isNegativeMask` is true and the filter is a spatial blur, uses `CIMaskedVariableBlur` (for Gaussian)
+    /// or transparent foreground cutout (for Bokeh/Disc/Box/Motion blurs) so protected foreground pixels never bleed outward.
+    private func compositeFiltered(
+        _ filtered: CIImage,
+        over currentImage: CIImage,
+        mask: CIImage,
+        canonicalName: String,
+        ciParams: [String: Any],
+        extent: CGRect,
+        isNegativeMask: Bool
+    ) -> CIImage? {
+        if canonicalName == "CIGaussianBlur",
+           let radiusVal = (ciParams[kCIInputRadiusKey] as? NSNumber)?.doubleValue,
+           let varBlur = CIFilter(name: "CIMaskedVariableBlur", parameters: [
+               kCIInputImageKey: currentImage.clampedToExtent(),
+               "inputMask": mask,
+               kCIInputRadiusKey: radiusVal
+           ])?.outputImage?.cropped(to: extent) {
+            return varBlur
+        }
+
+        var effectiveFiltered = filtered
+        if isNegativeMask && canonicalName.contains("Blur") {
+            let protectedMask = invertGrayscaleMask(mask, extent: extent)
+            let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: extent)
+            if let outsideOnly = CIFilter(name: "CIBlendWithMask", parameters: [
+                kCIInputImageKey: clear,
+                kCIInputBackgroundImageKey: currentImage,
+                kCIInputMaskImageKey: protectedMask
+            ])?.outputImage?.cropped(to: extent) {
+                let blurredOutside = outsideOnly.clampedToExtent()
+                    .applyingFilter(canonicalName, parameters: ciParams)
+                    .cropped(to: extent)
+                effectiveFiltered = blurredOutside.composited(over: filtered).cropped(to: extent)
+            }
+        }
+
+        return CIFilter(name: "CIBlendWithMask", parameters: [
+            kCIInputImageKey: effectiveFiltered,
+            kCIInputBackgroundImageKey: currentImage,
+            kCIInputMaskImageKey: mask
+        ])?.outputImage?.cropped(to: extent)
     }
 
     // MARK: - Precomputed Filter Schema Cache (Eliminates per-call CIFilter allocations)
@@ -748,7 +803,6 @@ actor CoreImageProcessor {
             (kCICategorySharpen, "Sharpen"),
             (kCICategoryDistortionEffect, "Distortion"),
             (kCICategoryHalftoneEffect, "Halftone"),
-            (kCICategoryTileEffect, "Tile"),
             (kCICategoryGeometryAdjustment, "Geometry")
         ]
 
@@ -761,8 +815,11 @@ actor CoreImageProcessor {
             }
 
             let attrs = filter.attributes
-            let displayName = (attrs[kCIAttributeFilterDisplayName] as? String) ?? name
             let rawCategories = (attrs[kCIAttributeFilterCategories] as? [String]) ?? []
+            if rawCategories.contains(kCICategoryTileEffect) {
+                continue
+            }
+            let displayName = (attrs[kCIAttributeFilterDisplayName] as? String) ?? name
             let matchedCategory = categoryLabels.first(where: { rawCategories.contains($0.0) })?.1 ?? "Other"
             let abstract = abstractByName[name] ?? CIFilter.localizedDescription(forFilterName: name) ?? ""
 
@@ -1919,7 +1976,8 @@ actor CoreImageProcessor {
 
         // Pre-scan whether any step in this render chain requires a face mask so subject+face share 1 Vision pass
         let needsVisionFaceInChain = steps.contains {
-            $0.isEnabled && $0.objectMask == nil && $0.depthMask == nil && $0.customMask == nil && $0.target == "face"
+            $0.isEnabled && $0.objectMask == nil && $0.depthMask == nil && $0.customMask == nil
+                && FilterStep.unwrapInvertedTarget($0.target).baseTarget == "face"
         }
 
         // Local fallback raw mask cache when no persistent maskSourceID is passed
@@ -2012,6 +2070,8 @@ actor CoreImageProcessor {
             }
 
             // Apply target scope masking if requested (NB3 object mask, NB3 depth band, custom drawn shape/lasso, top/sky, pure-GPU luma/color masks, or Vision)
+            let (baseTarget, targetIsInverted) = FilterStep.unwrapInvertedTarget(step.target)
+
             if let objMask = step.objectMask, objMask.isValid,
                let cachedObj = resolvedObjectMask(id: objMask.objectID, sourceID: maskSourceID, cropRect: normalizedCrop) {
                 let preparedMask = prepareObjectMask(
@@ -2020,39 +2080,36 @@ actor CoreImageProcessor {
                     isInverted: objMask.isInverted,
                     extent: baseExtent
                 )
-                if canonicalName == "CIGaussianBlur",
-                   let radiusVal = (ciParams[kCIInputRadiusKey] as? NSNumber)?.doubleValue,
-                   let varBlur = CIFilter(name: "CIMaskedVariableBlur", parameters: [
-                       kCIInputImageKey: currentImage.clampedToExtent(),
-                       "inputMask": preparedMask,
-                       kCIInputRadiusKey: radiusVal
-                   ])?.outputImage?.cropped(to: baseExtent) {
-                    currentImage = varBlur
-                    appliedNames.append("\(canonicalName) (\(objMask.badgeLabel.lowercased()))")
-                    continue
-                }
-                if let blended = CIFilter(name: "CIBlendWithMask", parameters: [
-                    kCIInputImageKey: filtered,
-                    kCIInputBackgroundImageKey: currentImage,
-                    kCIInputMaskImageKey: preparedMask
-                ])?.outputImage?.cropped(to: baseExtent) {
+                if let blended = compositeFiltered(
+                    filtered,
+                    over: currentImage,
+                    mask: preparedMask,
+                    canonicalName: canonicalName,
+                    ciParams: ciParams,
+                    extent: baseExtent,
+                    isNegativeMask: objMask.isInverted
+                ) {
                     currentImage = blended
                     appliedNames.append("\(canonicalName) (\(objMask.badgeLabel.lowercased()))")
                     continue
                 }
-            } else if step.target.hasPrefix("object:"),
-                      let cachedObj = resolvedObjectMask(id: step.target, sourceID: maskSourceID, cropRect: normalizedCrop) {
+            } else if baseTarget.hasPrefix("object:"),
+                      let cachedObj = resolvedObjectMask(id: baseTarget, sourceID: maskSourceID, cropRect: normalizedCrop) {
                 let preparedMask = prepareObjectMask(
                     baseMask: cachedObj,
                     feather: 0.08,
-                    isInverted: false,
+                    isInverted: targetIsInverted,
                     extent: baseExtent
                 )
-                if let blended = CIFilter(name: "CIBlendWithMask", parameters: [
-                    kCIInputImageKey: filtered,
-                    kCIInputBackgroundImageKey: currentImage,
-                    kCIInputMaskImageKey: preparedMask
-                ])?.outputImage?.cropped(to: baseExtent) {
+                if let blended = compositeFiltered(
+                    filtered,
+                    over: currentImage,
+                    mask: preparedMask,
+                    canonicalName: canonicalName,
+                    ciParams: ciParams,
+                    extent: baseExtent,
+                    isNegativeMask: targetIsInverted
+                ) {
                     currentImage = blended
                     appliedNames.append("\(canonicalName) (\(step.target))")
                     continue
@@ -2064,66 +2121,79 @@ actor CoreImageProcessor {
                    range: depthRange,
                    extent: baseExtent
                ) {
-                if canonicalName == "CIGaussianBlur",
-                   let radiusVal = (ciParams[kCIInputRadiusKey] as? NSNumber)?.doubleValue,
-                   let varBlur = CIFilter(name: "CIMaskedVariableBlur", parameters: [
-                       kCIInputImageKey: currentImage.clampedToExtent(),
-                       "inputMask": depthBandMask,
-                       kCIInputRadiusKey: radiusVal
-                   ])?.outputImage?.cropped(to: baseExtent) {
-                    currentImage = varBlur
-                    appliedNames.append("\(canonicalName) (\(depthRange.badgeLabel.lowercased()))")
-                    continue
-                }
-                if let blended = CIFilter(name: "CIBlendWithMask", parameters: [
-                    kCIInputImageKey: filtered,
-                    kCIInputBackgroundImageKey: currentImage,
-                    kCIInputMaskImageKey: depthBandMask
-                ])?.outputImage?.cropped(to: baseExtent) {
+                if let blended = compositeFiltered(
+                    filtered,
+                    over: currentImage,
+                    mask: depthBandMask,
+                    canonicalName: canonicalName,
+                    ciParams: ciParams,
+                    extent: baseExtent,
+                    isNegativeMask: depthRange.isInverted
+                ) {
                     currentImage = blended
                     appliedNames.append("\(canonicalName) (\(depthRange.badgeLabel.lowercased()))")
                     continue
                 }
             } else if let customMask = step.customMask, customMask.isValid {
                 if let regionMask = generateCustomRegionMask(for: customMask, extent: baseExtent),
-                   let blended = CIFilter(name: "CIBlendWithMask", parameters: [
-                       kCIInputImageKey: filtered,
-                       kCIInputBackgroundImageKey: currentImage,
-                       kCIInputMaskImageKey: regionMask
-                   ])?.outputImage?.cropped(to: baseExtent) {
+                   let blended = compositeFiltered(
+                       filtered,
+                       over: currentImage,
+                       mask: regionMask,
+                       canonicalName: canonicalName,
+                       ciParams: ciParams,
+                       extent: baseExtent,
+                       isNegativeMask: customMask.isInverted
+                   ) {
                     currentImage = blended
                     appliedNames.append("\(canonicalName) (\(customMask.badgeLabel.lowercased()))")
                     continue
                 }
-            } else if step.target == "top" {
-                if let topMask = generateTopGradientMask(for: baseExtent),
-                   let blended = CIFilter(name: "CIBlendWithMask", parameters: [
-                       kCIInputImageKey: filtered,
-                       kCIInputBackgroundImageKey: currentImage,
-                       kCIInputMaskImageKey: topMask
-                   ])?.outputImage?.cropped(to: baseExtent) {
-                    currentImage = blended
-                    appliedNames.append("\(canonicalName) (top)")
-                    continue
+            } else if baseTarget == "top" {
+                if var topMask = generateTopGradientMask(for: baseExtent) {
+                    if targetIsInverted {
+                        topMask = invertGrayscaleMask(topMask, extent: baseExtent)
+                    }
+                    if let blended = compositeFiltered(
+                        filtered,
+                        over: currentImage,
+                        mask: topMask,
+                        canonicalName: canonicalName,
+                        ciParams: ciParams,
+                        extent: baseExtent,
+                        isNegativeMask: targetIsInverted
+                    ) {
+                        currentImage = blended
+                        appliedNames.append("\(canonicalName) (\(step.target))")
+                        continue
+                    }
                 }
-            } else if MetalFilterEngine.shared.isGPUMaskTarget(step.target) {
-                if let gpuMask = MetalFilterEngine.shared.generateGPUMask(
-                    for: step.target,
+            } else if MetalFilterEngine.shared.isGPUMaskTarget(baseTarget) {
+                if var gpuMask = MetalFilterEngine.shared.generateGPUMask(
+                    for: baseTarget,
                     image: currentImage,
                     extent: baseExtent
-                ),
-                   let blended = CIFilter(name: "CIBlendWithMask", parameters: [
-                       kCIInputImageKey: filtered,
-                       kCIInputBackgroundImageKey: currentImage,
-                       kCIInputMaskImageKey: gpuMask
-                   ])?.outputImage?.cropped(to: baseExtent) {
-                    currentImage = blended
-                    appliedNames.append("\(canonicalName) (\(step.target))")
-                    continue
+                ) {
+                    if targetIsInverted {
+                        gpuMask = invertGrayscaleMask(gpuMask, extent: baseExtent)
+                    }
+                    if let blended = compositeFiltered(
+                        filtered,
+                        over: currentImage,
+                        mask: gpuMask,
+                        canonicalName: canonicalName,
+                        ciParams: ciParams,
+                        extent: baseExtent,
+                        isNegativeMask: targetIsInverted
+                    ) {
+                        currentImage = blended
+                        appliedNames.append("\(canonicalName) (\(step.target))")
+                        continue
+                    }
                 }
-            } else if step.target == "subject" || step.target == "background" || step.target == "face" {
+            } else if baseTarget == "subject" || baseTarget == "background" || baseTarget == "face" {
                 let visionInput = maskSourceImage ?? currentImage
-                let needFaceNow = (step.target == "face") || needsVisionFaceInChain
+                let needFaceNow = (baseTarget == "face") || needsVisionFaceInChain
                 let masks = try generateVisionMasks(
                     for: visionInput,
                     targetExtent: baseExtent,
@@ -2142,57 +2212,20 @@ actor CoreImageProcessor {
                     cachedFaceMask = masks.rawFace
                 }
 
-                let activeMask = (step.target == "face") ? alignedFaceMask : alignedSubjectMask
+                let activeMask = (baseTarget == "face") ? alignedFaceMask : alignedSubjectMask
+                let effectiveIsOutside = (baseTarget == "background") ? !targetIsInverted : targetIsInverted
 
                 if let mask = activeMask {
-                    let blended: CIImage?
-                    if step.target == "subject" || step.target == "face" {
-                        // Mask is 1.0 on subject/face: inputImage (filtered) on top of inputBackgroundImage (unfiltered current)
-                        blended = CIFilter(name: "CIBlendWithMask", parameters: [
-                            kCIInputImageKey: filtered,
-                            kCIInputBackgroundImageKey: currentImage,
-                            kCIInputMaskImageKey: mask
-                        ])?.outputImage?.cropped(to: baseExtent)
-                    } else {
-                        // Background target: artifact-free, strictly bounded [0,1] background blur compositing
-                        // (never uses unpremultiplyingAlpha() or outward mask dilation, eliminating white halos & streaks).
-                        if canonicalName == "CIGaussianBlur",
-                           let radiusVal = (ciParams[kCIInputRadiusKey] as? NSNumber)?.doubleValue,
-                           let invMask = CIFilter(name: "CIColorInvert", parameters: [
-                               kCIInputImageKey: mask
-                           ])?.outputImage?.cropped(to: baseExtent),
-                           let varBlur = CIFilter(name: "CIMaskedVariableBlur", parameters: [
-                               kCIInputImageKey: currentImage.clampedToExtent(),
-                               "inputMask": invMask,
-                               kCIInputRadiusKey: radiusVal
-                           ])?.outputImage?.cropped(to: baseExtent) {
-                            blended = varBlur
-                        } else {
-                            var backgroundImage = filtered
-                            if canonicalName.contains("Blur") {
-                                let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: baseExtent)
-                                if let bgOnly = CIFilter(name: "CIBlendWithMask", parameters: [
-                                    kCIInputImageKey: clear,
-                                    kCIInputBackgroundImageKey: currentImage,
-                                    kCIInputMaskImageKey: mask
-                                ])?.outputImage?.cropped(to: baseExtent) {
-                                    let blurredBG = bgOnly.clampedToExtent()
-                                        .applyingFilter(canonicalName, parameters: ciParams)
-                                        .cropped(to: baseExtent)
-                                    backgroundImage = blurredBG.composited(over: filtered).cropped(to: baseExtent)
-                                }
-                            }
-
-                            // Background target: current (unfiltered) on subject, backgroundImage on background
-                            blended = CIFilter(name: "CIBlendWithMask", parameters: [
-                                kCIInputImageKey: currentImage,
-                                kCIInputBackgroundImageKey: backgroundImage,
-                                kCIInputMaskImageKey: mask
-                            ])?.outputImage?.cropped(to: baseExtent)
-                        }
-                    }
-
-                    if let blended {
+                    let effectiveMask = effectiveIsOutside ? invertGrayscaleMask(mask, extent: baseExtent) : mask
+                    if let blended = compositeFiltered(
+                        filtered,
+                        over: currentImage,
+                        mask: effectiveMask,
+                        canonicalName: canonicalName,
+                        ciParams: ciParams,
+                        extent: baseExtent,
+                        isNegativeMask: effectiveIsOutside
+                    ) {
                         currentImage = blended
                         appliedNames.append("\(canonicalName) (\(step.target))")
                         continue
@@ -2260,6 +2293,7 @@ actor CoreImageProcessor {
         let existingSubj = (maskSourceID != nil) ? cachedSubjectMask : nil
         let existingFace = (maskSourceID != nil) ? cachedFaceMask : nil
         var maskImage: CIImage?
+        let (baseTarget, targetIsInverted) = FilterStep.unwrapInvertedTarget(target)
 
         if let objMask = objectMask, objMask.isValid,
            let cachedObj = resolvedObjectMask(id: objMask.objectID, sourceID: maskSourceID, cropRect: normalizedCrop) {
@@ -2269,12 +2303,12 @@ actor CoreImageProcessor {
                 isInverted: objMask.isInverted,
                 extent: extent
             )
-        } else if target.hasPrefix("object:"),
-                  let cachedObj = resolvedObjectMask(id: target, sourceID: maskSourceID, cropRect: normalizedCrop) {
+        } else if baseTarget.hasPrefix("object:"),
+                  let cachedObj = resolvedObjectMask(id: baseTarget, sourceID: maskSourceID, cropRect: normalizedCrop) {
             maskImage = prepareObjectMask(
                 baseMask: cachedObj,
                 feather: 0.08,
-                isInverted: false,
+                isInverted: targetIsInverted,
                 extent: extent
             )
         } else if let resolvedDepth = Self.resolvedDepthMask(for: target, explicit: depthMask),
@@ -2287,9 +2321,12 @@ actor CoreImageProcessor {
         } else if let customMask, customMask.isValid {
             maskImage = generateCustomRegionMask(for: customMask, extent: extent)
         } else {
-            switch target {
+            switch baseTarget {
             case "top":
                 maskImage = generateTopGradientMask(for: extent)
+                if targetIsInverted, let m = maskImage {
+                    maskImage = invertGrayscaleMask(m, extent: extent)
+                }
             case "subject":
                 if let res = try? generateVisionMasks(
                     for: visionInput,
@@ -2302,7 +2339,9 @@ actor CoreImageProcessor {
                     if maskSourceID != nil {
                         cachedSubjectMask = res.rawSubject
                     }
-                    maskImage = res.subject
+                    if let subj = res.subject {
+                        maskImage = targetIsInverted ? invertGrayscaleMask(subj, extent: extent) : subj
+                    }
                 }
             case "background":
                 if let res = try? generateVisionMasks(
@@ -2317,9 +2356,7 @@ actor CoreImageProcessor {
                         cachedSubjectMask = res.rawSubject
                     }
                     if let subj = res.subject {
-                        maskImage = CIFilter(name: "CIColorInvert", parameters: [
-                            kCIInputImageKey: subj
-                        ])?.outputImage?.cropped(to: extent)
+                        maskImage = targetIsInverted ? subj : invertGrayscaleMask(subj, extent: extent)
                     }
                 }
             case "face":
@@ -2335,15 +2372,19 @@ actor CoreImageProcessor {
                         cachedSubjectMask = res.rawSubject
                         cachedFaceMask = res.rawFace
                     }
-                    maskImage = res.face
+                    if let face = res.face {
+                        maskImage = targetIsInverted ? invertGrayscaleMask(face, extent: extent) : face
+                    }
                 }
             default:
-                if MetalFilterEngine.shared.isGPUMaskTarget(target) {
-                    maskImage = MetalFilterEngine.shared.generateGPUMask(
-                        for: target,
+                if MetalFilterEngine.shared.isGPUMaskTarget(baseTarget) {
+                    if let gpu = MetalFilterEngine.shared.generateGPUMask(
+                        for: baseTarget,
                         image: displayImage,
                         extent: extent
-                    )
+                    ) {
+                        maskImage = targetIsInverted ? invertGrayscaleMask(gpu, extent: extent) : gpu
+                    }
                 }
             }
         }

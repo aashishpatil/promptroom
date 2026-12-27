@@ -12,8 +12,10 @@ struct PromptTurnCard: View {
     let onToggleTurn: (UUID) -> Void
     let onToggleGenerative: (UUID) -> Void
     let onToggleGenerativeMaskBlend: (UUID) -> Void
+    let onInvertGenerativeMask: (UUID) -> Void
     let onUpdateGenerativeMaskFeather: (UUID, Double) -> Void
     let onToggleStep: (UUID) -> Void
+    let onInvertStepMask: (UUID) -> Void
     let onInspectMaskTarget: (String) -> Void
     let onInspectCustomMask: (CustomMaskRegion) -> Void
     let onInspectDepthMask: (DepthRangeMask) -> Void
@@ -392,6 +394,34 @@ struct PromptTurnCard: View {
                                     : "Showing full unmasked Gemini output (click to re-enable masked pixel preservation)")
 
                                 if gen.enforceMaskBlend {
+                                    Button {
+                                        onInvertGenerativeMask(turn.id)
+                                    } label: {
+                                        HStack(spacing: 3) {
+                                            Image(systemName: "rectangle.lefthalf.inset.filled.arrow.left")
+                                                .font(.system(size: 9, weight: .semibold))
+                                            Text("Invert")
+                                                .font(.system(size: 9.5, weight: .semibold))
+                                        }
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 3.5)
+                                        .background(
+                                            cm.isInverted ? PromptRoomTheme.vermilion.opacity(0.20) : PromptRoomTheme.cardBg,
+                                            in: RoundedRectangle(cornerRadius: 5)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 5)
+                                                .stroke(
+                                                    cm.isInverted ? PromptRoomTheme.vermilion.opacity(0.55) : PromptRoomTheme.hairline,
+                                                    lineWidth: 1
+                                                )
+                                        )
+                                        .foregroundStyle(cm.isInverted ? PromptRoomTheme.vermilion : PromptRoomTheme.textSecondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(!gen.isEnabled)
+                                    .help("Flip generative blend mask between inside and outside")
+
                                     Text("Feather")
                                         .font(.system(size: 10, weight: .medium))
                                         .foregroundStyle(PromptRoomTheme.textSecondary)
@@ -474,6 +504,7 @@ struct PromptTurnCard: View {
                                 step: step,
                                 isMaskHighlighted: isHighlighted,
                                 onToggle: { onToggleStep(step.id) },
+                                onInvertMask: { onInvertStepMask(step.id) },
                                 onInspectMask: {
                                     if let om = step.objectMask {
                                         onInspectObjectMask(om)
@@ -517,6 +548,7 @@ struct FilterStepRow: View {
     let step: FilterStep
     let isMaskHighlighted: Bool
     let onToggle: () -> Void
+    let onInvertMask: () -> Void
     let onInspectMask: () -> Void
     let onUpdateDepthMask: (DepthRangeMask) -> Void
     let onUpdateParameter: (UUID, String, ScalarValue) -> Void
@@ -545,44 +577,71 @@ struct FilterStepRow: View {
 
                         Spacer(minLength: 4)
 
-                        if step.objectMask != nil || step.customMask != nil || step.depthMask != nil || step.target != "full" {
+                        if step.canInvertMask {
                             let badgeText = step.objectMask?.badgeLabel
                                 ?? step.depthMask?.badgeLabel
                                 ?? step.customMask?.badgeLabel
                                 ?? PromptRoomTheme.maskDisplayLabel(for: step.target)
-                            Button(action: onInspectMask) {
-                                HStack(spacing: 3.5) {
-                                    Circle()
-                                        .fill(
-                                            isMaskHighlighted
-                                                ? PromptRoomTheme.vermilion
-                                                : (step.objectMask != nil ? PromptRoomTheme.emerald : (step.depthMask != nil ? PromptRoomTheme.violet : PromptRoomTheme.textTertiary))
-                                        )
-                                        .frame(width: 5, height: 5)
-                                    Text("MASK: \(badgeText)")
-                                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                            HStack(spacing: 4) {
+                                Button(action: onInspectMask) {
+                                    HStack(spacing: 3.5) {
+                                        Circle()
+                                            .fill(
+                                                isMaskHighlighted
+                                                    ? PromptRoomTheme.vermilion
+                                                    : (step.isMaskInverted ? PromptRoomTheme.vermilion : (step.objectMask != nil ? PromptRoomTheme.emerald : (step.depthMask != nil ? PromptRoomTheme.violet : PromptRoomTheme.textTertiary)))
+                                            )
+                                            .frame(width: 5, height: 5)
+                                        Text("MASK: \(badgeText)")
+                                            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                                    }
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2.5)
+                                    .background(
+                                        isMaskHighlighted
+                                            ? PromptRoomTheme.vermilion.opacity(0.20)
+                                            : PromptRoomTheme.slateTagBg,
+                                        in: RoundedRectangle(cornerRadius: 4)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 4)
+                                            .stroke(
+                                                isMaskHighlighted ? PromptRoomTheme.vermilion.opacity(0.6) : PromptRoomTheme.hairline,
+                                                lineWidth: 1
+                                            )
+                                    )
+                                    .foregroundStyle(
+                                        isMaskHighlighted ? PromptRoomTheme.vermilion : PromptRoomTheme.slateTagText
+                                    )
                                 }
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2.5)
-                                .background(
-                                    isMaskHighlighted
-                                        ? PromptRoomTheme.vermilion.opacity(0.20)
-                                        : PromptRoomTheme.slateTagBg,
-                                    in: RoundedRectangle(cornerRadius: 4)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 4)
-                                        .stroke(
-                                            isMaskHighlighted ? PromptRoomTheme.vermilion.opacity(0.6) : PromptRoomTheme.hairline,
-                                            lineWidth: 1
+                                .buttonStyle(.plain)
+                                .help("Click to toggle rubylith mask overlay on canvas for \(badgeText.lowercased())")
+
+                                Button(action: onInvertMask) {
+                                    Image(systemName: "rectangle.lefthalf.inset.filled.arrow.left")
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 2.5)
+                                        .background(
+                                            step.isMaskInverted ? PromptRoomTheme.vermilion.opacity(0.20) : PromptRoomTheme.cardBg,
+                                            in: RoundedRectangle(cornerRadius: 4)
                                         )
-                                )
-                                .foregroundStyle(
-                                    isMaskHighlighted ? PromptRoomTheme.vermilion : PromptRoomTheme.slateTagText
-                                )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 4)
+                                                .stroke(
+                                                    step.isMaskInverted ? PromptRoomTheme.vermilion.opacity(0.55) : PromptRoomTheme.hairline,
+                                                    lineWidth: 1
+                                                )
+                                        )
+                                        .foregroundStyle(
+                                            step.isMaskInverted ? PromptRoomTheme.vermilion : PromptRoomTheme.textSecondary
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .help(step.isMaskInverted
+                                    ? "Inverted (acting outside mask) — click to flip back inside"
+                                    : "Invert mask to apply this filter outside \(badgeText.lowercased())")
                             }
-                            .buttonStyle(.plain)
-                            .help("Click to toggle rubylith mask overlay on canvas for \(badgeText.lowercased())")
                         }
                     }
 

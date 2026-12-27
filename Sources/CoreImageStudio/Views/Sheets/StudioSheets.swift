@@ -510,12 +510,14 @@ struct ManualFilterPickerSheet: View {
     let activeDepthLabel: String?
     let detectedObjects: [DetectedObjectLayer]
     let initialTarget: String
+    let initialInverted: Bool
     let onAdd: (CoreImageProcessor.CatalogFilterItem, String) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var searchText: String = ""
     @State private var selectedCategory: String = "All"
     @State private var selectedTarget: String
+    @State private var invertMask: Bool
     @FocusState private var isSearchFocused: Bool
 
     init(
@@ -524,15 +526,24 @@ struct ManualFilterPickerSheet: View {
         activeDepthLabel: String?,
         detectedObjects: [DetectedObjectLayer],
         initialTarget: String = "full",
+        initialInverted: Bool = false,
         onAdd: @escaping (CoreImageProcessor.CatalogFilterItem, String) -> Void
     ) {
         self.customMaskLabel = customMaskLabel
         self.hasDepthMap = hasDepthMap
         self.activeDepthLabel = activeDepthLabel
         self.detectedObjects = detectedObjects
-        self.initialTarget = initialTarget
+        let unwrapped = FilterStep.unwrapInvertedTarget(initialTarget)
+        self.initialTarget = unwrapped.baseTarget
+        self.initialInverted = initialInverted || unwrapped.isInverted
         self.onAdd = onAdd
-        _selectedTarget = State(initialValue: initialTarget)
+        _selectedTarget = State(initialValue: unwrapped.baseTarget)
+        _invertMask = State(initialValue: initialInverted || unwrapped.isInverted)
+    }
+
+    private var effectiveSelectedTarget: String {
+        guard selectedTarget != "full", invertMask else { return selectedTarget }
+        return FilterStep.toggledInvertedTarget(selectedTarget)
     }
 
     private static let cachedCatalog = CoreImageProcessor.singleImageCatalog
@@ -548,7 +559,6 @@ struct ManualFilterPickerSheet: View {
             "Stylize",
             "Distortion",
             "Halftone",
-            "Tile",
             "Geometry",
             "Other"
         ]
@@ -652,6 +662,14 @@ struct ManualFilterPickerSheet: View {
                     .pickerStyle(.menu)
                     .labelsHidden()
                     .controlSize(.small)
+
+                    if selectedTarget != "full" {
+                        Toggle("Invert (Outside)", isOn: $invertMask)
+                            .toggleStyle(.checkbox)
+                            .font(.caption.weight(.medium))
+                            .controlSize(.small)
+                            .help("Apply filter everywhere outside the selected mask")
+                    }
                 }
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -715,7 +733,7 @@ struct ManualFilterPickerSheet: View {
                         Spacer()
 
                         Button("Add") {
-                            onAdd(item, selectedTarget)
+                            onAdd(item, effectiveSelectedTarget)
                             dismiss()
                         }
                         .buttonStyle(.borderedProminent)
@@ -724,7 +742,7 @@ struct ManualFilterPickerSheet: View {
                     .padding(.vertical, 3)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) {
-                        onAdd(item, selectedTarget)
+                        onAdd(item, effectiveSelectedTarget)
                         dismiss()
                     }
                 }

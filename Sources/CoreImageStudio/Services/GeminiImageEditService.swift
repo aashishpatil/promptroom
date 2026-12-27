@@ -346,6 +346,33 @@ actor GeminiImageEditService: GenerativeImageEditProvider {
         .cacheIntermediates: false
     ])
 
+    private var inFlightRequestCount: Int = 0
+
+    /// Executes a Gemini HTTP request, adding a random stagger (1.0–2.5s) ONLY when another
+    /// request is already in flight to avoid same-millisecond burst collisions.
+    private func sendDataWithInFlightStagger(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let shouldStagger = inFlightRequestCount > 0
+        inFlightRequestCount += 1
+        defer { inFlightRequestCount = max(0, inFlightRequestCount - 1) }
+
+        if shouldStagger {
+            let jitterSec = Double.random(in: 1.0...2.5)
+            try await Task.sleep(nanoseconds: UInt64(jitterSec * 1_000_000_000))
+        }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw GeminiEditError.networkUnavailable(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw GeminiEditError.invalidResponse("Non-HTTP response")
+        }
+        return (data, http)
+    }
+
     /// Google API client identification header (leaves default CFNetwork `User-Agent` untouched).
     private static let apiClientHeaderValue: String = {
         let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)?
@@ -466,18 +493,7 @@ actor GeminiImageEditService: GenerativeImageEditProvider {
         ]
 
         let request = try Self.makePOSTRequest(url: url, apiKey: apiKey, timeoutInterval: 90, payload: payload)
-
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch {
-            throw GeminiEditError.networkUnavailable(error.localizedDescription)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw GeminiEditError.invalidResponse("Non-HTTP response")
-        }
+        let (data, http) = try await sendDataWithInFlightStagger(for: request)
 
         if !(200...299).contains(http.statusCode) {
             let errMsg = Self.extractAPIErrorMessage(from: data) ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
@@ -531,18 +547,7 @@ actor GeminiImageEditService: GenerativeImageEditProvider {
         ]
 
         let request = try Self.makePOSTRequest(url: url, apiKey: apiKey, timeoutInterval: 90, payload: payload)
-
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch {
-            throw GeminiEditError.networkUnavailable(error.localizedDescription)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw GeminiEditError.invalidResponse("Non-HTTP response")
-        }
+        let (data, http) = try await sendDataWithInFlightStagger(for: request)
 
         if !(200...299).contains(http.statusCode) {
             let errMsg = Self.extractAPIErrorMessage(from: data) ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
@@ -616,18 +621,7 @@ actor GeminiImageEditService: GenerativeImageEditProvider {
             ]
 
             let request = try Self.makePOSTRequest(url: url, apiKey: apiKey, timeoutInterval: 120, payload: payload)
-
-            let data: Data
-            let response: URLResponse
-            do {
-                (data, response) = try await URLSession.shared.data(for: request)
-            } catch {
-                throw GeminiEditError.networkUnavailable(error.localizedDescription)
-            }
-            guard let http = response as? HTTPURLResponse else {
-                throw GeminiEditError.invalidResponse("Non-HTTP response")
-            }
-            return (data, http)
+            return try await self.sendDataWithInFlightStagger(for: request)
         }
 
         var (data, http) = try await sendDepthRequest(includeThinking: supportsThinking)
@@ -741,18 +735,7 @@ actor GeminiImageEditService: GenerativeImageEditProvider {
             ]
 
             let request = try Self.makePOSTRequest(url: url, apiKey: apiKey, timeoutInterval: 120, payload: payload)
-
-            let data: Data
-            let response: URLResponse
-            do {
-                (data, response) = try await URLSession.shared.data(for: request)
-            } catch {
-                throw GeminiEditError.networkUnavailable(error.localizedDescription)
-            }
-            guard let http = response as? HTTPURLResponse else {
-                throw GeminiEditError.invalidResponse("Non-HTTP response")
-            }
-            return (data, http)
+            return try await self.sendDataWithInFlightStagger(for: request)
         }
 
         var (data, http) = try await sendSegRequest(includeThinking: supportsThinking)
@@ -865,11 +848,7 @@ actor GeminiImageEditService: GenerativeImageEditProvider {
                 "generationConfig": genConfig
             ]
             let request = try Self.makePOSTRequest(url: url, apiKey: apiKey, timeoutInterval: 120, payload: payload)
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                throw GeminiEditError.invalidResponse("Non-HTTP response")
-            }
-            return (data, http)
+            return try await self.sendDataWithInFlightStagger(for: request)
         }
 
         var (data, http) = try await sendReq(includeThinking: supportsThinking)

@@ -26,6 +26,7 @@ struct PromptInputSection: View {
     let onEditObjectMask: () -> Void
     let onClearObjectMask: () -> Void
     let onClearScopeTarget: () -> Void
+    let onToggleInvertActiveMask: () -> Void
     let onOpenManualFilterPicker: () -> Void
     let onOpenGeminiSettings: () -> Void
 
@@ -207,6 +208,7 @@ struct PromptInputSection: View {
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(PromptRoomTheme.textSecondary)
                         Spacer()
+                        scopeInvertPill(isInverted: cm.isInverted)
                         Button("Edit", action: onEditCustomMask)
                             .buttonStyle(.plain)
                             .font(.system(size: 10, weight: .semibold))
@@ -237,6 +239,7 @@ struct PromptInputSection: View {
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(PromptRoomTheme.textPrimary)
                         Spacer()
+                        scopeInvertPill(isInverted: om.isInverted)
                         Button("Switch", action: onEditObjectMask)
                             .buttonStyle(.plain)
                             .font(.system(size: 10, weight: .semibold))
@@ -270,6 +273,7 @@ struct PromptInputSection: View {
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(PromptRoomTheme.textSecondary)
                         Spacer()
+                        scopeInvertPill(isInverted: dm.isInverted)
                         Button("Adjust", action: onEditDepthMask)
                             .buttonStyle(.plain)
                             .font(.system(size: 10, weight: .semibold))
@@ -291,14 +295,17 @@ struct PromptInputSection: View {
                         .fill(PromptRoomTheme.hairline)
                         .frame(height: 1)
                 } else if let scope = activeScopeTarget {
+                    let isInvertedScope = scope.hasPrefix("!")
+                    let scopeTint: Color = isInvertedScope ? PromptRoomTheme.vermilion : PromptRoomTheme.cobalt
                     HStack(spacing: 6) {
                         Image(systemName: "square.stack.3d.up")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(PromptRoomTheme.cobalt)
+                            .foregroundStyle(scopeTint)
                         Text("Scoped to \(PromptRoomTheme.maskDisplayLabel(for: scope).capitalized) Layer")
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(PromptRoomTheme.textPrimary)
                         Spacer()
+                        scopeInvertPill(isInverted: isInvertedScope)
                         Button(action: onClearScopeTarget) {
                             Image(systemName: "xmark")
                                 .font(.system(size: 9, weight: .bold))
@@ -310,7 +317,7 @@ struct PromptInputSection: View {
                     }
                     .padding(.horizontal, 11)
                     .padding(.vertical, 6)
-                    .background(PromptRoomTheme.cobalt.opacity(0.12))
+                    .background(scopeTint.opacity(0.12))
 
                     Rectangle()
                         .fill(PromptRoomTheme.hairline)
@@ -484,5 +491,33 @@ struct PromptInputSection: View {
         .onChange(of: focusRequestID) { _, _ in
             isPromptFocused = true
         }
+    }
+
+    private func scopeInvertPill(isInverted: Bool) -> some View {
+        Button(action: onToggleInvertActiveMask) {
+            HStack(spacing: 3) {
+                Image(systemName: "rectangle.lefthalf.inset.filled.arrow.left")
+                    .font(.system(size: 9, weight: .semibold))
+                Text(isInverted ? "Outside" : "Invert")
+                    .font(.system(size: 9.5, weight: .semibold))
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2.5)
+            .background(
+                isInverted ? PromptRoomTheme.vermilion.opacity(0.22) : PromptRoomTheme.controlBg,
+                in: Capsule()
+            )
+            .overlay(
+                Capsule().stroke(
+                    isInverted ? PromptRoomTheme.vermilion.opacity(0.55) : PromptRoomTheme.hairline,
+                    lineWidth: 1
+                )
+            )
+            .foregroundStyle(isInverted ? PromptRoomTheme.vermilion : PromptRoomTheme.textSecondary)
+        }
+        .buttonStyle(.plain)
+        .help(isInverted
+            ? "Editing everything outside this mask — click to switch back inside"
+            : "Invert mask to edit everything outside this selection")
     }
 }

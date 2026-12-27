@@ -15,6 +15,7 @@ struct SceneLayersDrawerView: View {
     let isIsolatingCustomObject: Bool
     @Binding var customObjectQueryText: String
     let activeObjectMask: ObjectLayerMask?
+    let isActiveScopeInverted: Bool
     let isShowingMaskOverlay: Bool
     let isLoadingMaskOverlay: Bool
     let savedLooks: [SavedLookRecipe]
@@ -24,6 +25,8 @@ struct SceneLayersDrawerView: View {
     let onSelectFullImage: () -> Void
     let onSelectFoundationScope: (String) -> Void
     let onToggleMaskOverlay: () -> Void
+    let onToggleInvertActiveMask: () -> Void
+    let onFetchNB3SceneLayers: () -> Void
     let onFetchNB3Depth: () -> Void
     let onSelectDepthPreset: (DepthLayerPreset) -> Void
     let onOpenDepthTool: () -> Void
@@ -72,6 +75,31 @@ struct SceneLayersDrawerView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(PromptRoomTheme.textPrimary)
                 Spacer()
+                if selectedTab == .layers && !isFullImageActive {
+                    Button(action: onToggleInvertActiveMask) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "rectangle.lefthalf.inset.filled.arrow.left")
+                                .font(.system(size: 9, weight: .semibold))
+                            Text("Invert")
+                                .font(.system(size: 9.5, weight: .semibold))
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            isActiveScopeInverted ? PromptRoomTheme.vermilion.opacity(0.20) : PromptRoomTheme.controlBg,
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule().stroke(
+                                isActiveScopeInverted ? PromptRoomTheme.vermilion.opacity(0.50) : PromptRoomTheme.hairline,
+                                lineWidth: 1
+                            )
+                        )
+                        .foregroundStyle(isActiveScopeInverted ? PromptRoomTheme.vermilion : PromptRoomTheme.textSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(isActiveScopeInverted ? "Acting outside mask — click to switch back inside" : "Invert mask to edit everything outside this layer")
+                }
                 if selectedTab == .layers && (!isFullImageActive || isShowingMaskOverlay) {
                     Button(action: onToggleMaskOverlay) {
                         HStack(spacing: 4) {
@@ -269,15 +297,18 @@ struct SceneLayersDrawerView: View {
             // 2-Column Vision + GPU Scope Pills
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)], spacing: 5) {
                 ForEach(Self.foundationScopes, id: \.id) { scope in
-                    let isSelected = (activeScopeTarget == scope.id)
+                    let unwrappedActive = activeScopeTarget.map { FilterStep.unwrapInvertedTarget($0) }
+                    let isSelected = (unwrappedActive?.baseTarget == scope.id)
+                    let isSelectedInverted = isSelected && (unwrappedActive?.isInverted == true)
+                    let activeTint = isSelectedInverted ? PromptRoomTheme.vermilion : PromptRoomTheme.cobalt
                     Button {
                         onSelectFoundationScope(scope.id)
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: scope.icon)
                                 .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(isSelected ? PromptRoomTheme.cobalt : PromptRoomTheme.textTertiary)
-                            Text(scope.label)
+                                .foregroundStyle(isSelected ? activeTint : PromptRoomTheme.textTertiary)
+                            Text(isSelectedInverted ? "Outside \(scope.label)" : scope.label)
                                 .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
                                 .foregroundStyle(isSelected ? PromptRoomTheme.textPrimary : PromptRoomTheme.textSecondary)
                                 .lineLimit(1)
@@ -286,12 +317,12 @@ struct SceneLayersDrawerView: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
                         .background(
-                            isSelected ? PromptRoomTheme.cobalt.opacity(0.16) : PromptRoomTheme.cardBg,
+                            isSelected ? activeTint.opacity(0.16) : PromptRoomTheme.cardBg,
                             in: RoundedRectangle(cornerRadius: 7)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 7)
-                                .stroke(isSelected ? PromptRoomTheme.cobalt.opacity(0.55) : PromptRoomTheme.hairline, lineWidth: 1)
+                                .stroke(isSelected ? activeTint.opacity(0.55) : PromptRoomTheme.hairline, lineWidth: 1)
                         )
                     }
                     .buttonStyle(.plain)
@@ -307,10 +338,11 @@ struct SceneLayersDrawerView: View {
                 .foregroundStyle(PromptRoomTheme.textTertiary)
 
             if let cm = activeCustomMask, cm.isValid {
+                let regionTint = cm.isInverted ? PromptRoomTheme.vermilion : PromptRoomTheme.cobalt
                 HStack(spacing: 6) {
                     Image(systemName: cm.shape.systemImage)
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(PromptRoomTheme.cobalt)
+                        .foregroundStyle(regionTint)
                     Text(cm.badgeLabel.capitalized)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(PromptRoomTheme.textPrimary)
@@ -318,7 +350,7 @@ struct SceneLayersDrawerView: View {
                     Button("Edit", action: onBeginDrawMask)
                         .buttonStyle(.plain)
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(PromptRoomTheme.cobalt)
+                        .foregroundStyle(regionTint)
                     Button(action: onClearCustomMask) {
                         Image(systemName: "xmark")
                             .font(.system(size: 9, weight: .bold))
@@ -328,8 +360,8 @@ struct SceneLayersDrawerView: View {
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 7)
-                .background(PromptRoomTheme.cobalt.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(PromptRoomTheme.cobalt.opacity(0.45), lineWidth: 1))
+                .background(regionTint.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(regionTint.opacity(0.45), lineWidth: 1))
             } else {
                 Button(action: onBeginDrawMask) {
                     HStack(spacing: 6) {
@@ -365,6 +397,41 @@ struct SceneLayersDrawerView: View {
         }
         .padding(.vertical, 2)
 
+        // Unified 1-Click Parallel Fetch CTA (Depth Map + Auto-Detected Objects)
+        if !hasDepthMap || detectedObjectLayers.isEmpty {
+            let isFetchingAny = isFetchingDepthMap || isDetectingObjects
+            let buttonLabel: String = {
+                if isFetchingDepthMap && isDetectingObjects { return "Fetching Objects & Depth…" }
+                if isFetchingDepthMap { return "Fetching Depth Map…" }
+                if isDetectingObjects { return "Detecting Objects…" }
+                if !hasDepthMap && detectedObjectLayers.isEmpty { return "Fetch Objects & Depth Map" }
+                if !hasDepthMap { return "Fetch Depth Map" }
+                return "Fetch Objects"
+            }()
+
+            Button(action: onFetchNB3SceneLayers) {
+                HStack(spacing: 6) {
+                    if isFetchingAny {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .scaleEffect(0.75)
+                    } else {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    Text(buttonLabel)
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 7.5)
+                .foregroundStyle(.white)
+                .background(PromptRoomTheme.violet, in: RoundedRectangle(cornerRadius: 7))
+            }
+            .buttonStyle(.plain)
+            .disabled(isFetchingAny || isIsolatingCustomObject || isProcessing)
+            .help("Fetches both the 3D Depth Map and Auto-Detected Objects in parallel using Nano Banana 3")
+        }
+
         // 3. NB3 3D Depth Layers
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -388,39 +455,46 @@ struct SceneLayersDrawerView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Open Near / Far / Feather sliders & click-to-pick")
-                }
-            }
 
-            if !hasDepthMap {
-                VStack(spacing: 5) {
                     Button(action: onFetchNB3Depth) {
-                        HStack(spacing: 6) {
-                            if isFetchingDepthMap {
-                                ProgressView()
-                                    .controlSize(.mini)
-                                    .scaleEffect(0.75)
-                            } else {
-                                Image(systemName: "square.3.layers.3d")
-                                    .font(.system(size: 10.5, weight: .semibold))
-                            }
-                            Text(isFetchingDepthMap ? "Fetching NB3 Depth…" : "Fetch NB3 Depth Map")
-                                .font(.system(size: 11, weight: .semibold))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .foregroundStyle(.white)
-                        .background(PromptRoomTheme.violet, in: RoundedRectangle(cornerRadius: 7))
+                        Text(isFetchingDepthMap ? "…" : "Refetch")
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(PromptRoomTheme.textSecondary)
                     }
                     .buttonStyle(.plain)
                     .disabled(isFetchingDepthMap || isProcessing)
                 }
-                .padding(8)
-                .background(PromptRoomTheme.cardBg, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(PromptRoomTheme.hairline, lineWidth: 1))
+            }
+
+            if !hasDepthMap {
+                HStack(spacing: 6) {
+                    if isFetchingDepthMap {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .scaleEffect(0.65)
+                        Text("Fetching depth map…")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(PromptRoomTheme.textSecondary)
+                    } else {
+                        Image(systemName: "square.3.layers.3d")
+                            .font(.system(size: 10))
+                            .foregroundStyle(PromptRoomTheme.textTertiary)
+                        Text("Near / Mid / Far 3D depth planes")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(PromptRoomTheme.textTertiary)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
+                .background(PromptRoomTheme.cardBg, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(PromptRoomTheme.hairline, lineWidth: 1))
             } else {
                 VStack(spacing: 4) {
                     ForEach([DepthLayerPreset.near, .mid, .far], id: \.self) { preset in
                         let isSelected = (activeDepthMask?.matchedPreset == preset && activeObjectMask == nil && activeCustomMask == nil)
+                        let isSelectedInverted = isSelected && (activeDepthMask?.isInverted == true)
+                        let rowTint = isSelectedInverted ? PromptRoomTheme.vermilion : PromptRoomTheme.violet
                         let range = preset.defaultRange
                         Button {
                             onSelectDepthPreset(preset)
@@ -428,8 +502,8 @@ struct SceneLayersDrawerView: View {
                             HStack(spacing: 7) {
                                 Image(systemName: "square.3.layers.3d")
                                     .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(isSelected ? PromptRoomTheme.violet : PromptRoomTheme.textTertiary)
-                                Text("\(preset.displayName) Plane")
+                                    .foregroundStyle(isSelected ? rowTint : PromptRoomTheme.textTertiary)
+                                Text(isSelectedInverted ? "Outside \(preset.displayName)" : "\(preset.displayName) Plane")
                                     .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
                                     .foregroundStyle(isSelected ? PromptRoomTheme.textPrimary : PromptRoomTheme.textSecondary)
                                 Spacer()
@@ -440,12 +514,12 @@ struct SceneLayersDrawerView: View {
                             .padding(.horizontal, 9)
                             .padding(.vertical, 6)
                             .background(
-                                isSelected ? PromptRoomTheme.violet.opacity(0.18) : PromptRoomTheme.cardBg,
+                                isSelected ? rowTint.opacity(0.18) : PromptRoomTheme.cardBg,
                                 in: RoundedRectangle(cornerRadius: 7)
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 7)
-                                    .stroke(isSelected ? PromptRoomTheme.violet.opacity(0.55) : PromptRoomTheme.hairline, lineWidth: 1)
+                                    .stroke(isSelected ? rowTint.opacity(0.55) : PromptRoomTheme.hairline, lineWidth: 1)
                             )
                         }
                         .buttonStyle(.plain)
@@ -480,29 +554,28 @@ struct SceneLayersDrawerView: View {
             }
 
             if detectedObjectLayers.isEmpty {
-                Button(action: onDetectNB3Objects) {
-                    HStack(spacing: 6) {
-                        if isDetectingObjects {
-                            ProgressView()
-                                .controlSize(.mini)
-                                .scaleEffect(0.75)
-                        } else {
-                            Image(systemName: "viewfinder")
-                                .font(.system(size: 10.5, weight: .semibold))
-                        }
-                        Text(isDetectingObjects ? "Detecting Objects…" : "Detect Objects (NB3)")
-                            .font(.system(size: 11, weight: .semibold))
+                HStack(spacing: 6) {
+                    if isDetectingObjects {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .scaleEffect(0.65)
+                        Text("Detecting objects…")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(PromptRoomTheme.textSecondary)
+                    } else {
+                        Image(systemName: "viewfinder")
+                            .font(.system(size: 10))
+                            .foregroundStyle(PromptRoomTheme.textTertiary)
+                        Text("Auto-segmented scene objects")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(PromptRoomTheme.textTertiary)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7)
-                    .foregroundStyle(.white)
-                    .background(PromptRoomTheme.emerald, in: RoundedRectangle(cornerRadius: 7))
+                    Spacer()
                 }
-                .buttonStyle(.plain)
-                .disabled(isDetectingObjects || isIsolatingCustomObject || isProcessing)
-                .padding(8)
-                .background(PromptRoomTheme.cardBg, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(PromptRoomTheme.hairline, lineWidth: 1))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
+                .background(PromptRoomTheme.cardBg, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(PromptRoomTheme.hairline, lineWidth: 1))
             } else {
                 VStack(spacing: 4) {
                     ForEach(detectedObjectLayers) { layer in
@@ -544,6 +617,8 @@ struct SceneLayersDrawerView: View {
     @ViewBuilder
     private func objectLayerRow(_ layer: DetectedObjectLayer, removable: Bool) -> some View {
         let isSelected = (activeObjectMask?.objectID == layer.id)
+        let isSelectedInverted = isSelected && (activeObjectMask?.isInverted == true)
+        let rowTint = isSelectedInverted ? PromptRoomTheme.vermilion : PromptRoomTheme.emerald
         HStack(spacing: 4) {
             Button {
                 onSelectDetectedObject(layer)
@@ -552,7 +627,7 @@ struct SceneLayersDrawerView: View {
                     Circle()
                         .fill(PromptRoomTheme.color(fromHex: layer.hexColor))
                         .frame(width: 7, height: 7)
-                    Text(layer.label)
+                    Text(isSelectedInverted ? "Outside \(layer.label)" : layer.label)
                         .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
                         .foregroundStyle(isSelected ? PromptRoomTheme.textPrimary : PromptRoomTheme.textSecondary)
                         .lineLimit(1)
@@ -582,12 +657,12 @@ struct SceneLayersDrawerView: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
         .background(
-            isSelected ? PromptRoomTheme.emerald.opacity(0.18) : PromptRoomTheme.cardBg,
+            isSelected ? rowTint.opacity(0.18) : PromptRoomTheme.cardBg,
             in: RoundedRectangle(cornerRadius: 7)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 7)
-                .stroke(isSelected ? PromptRoomTheme.emerald.opacity(0.55) : PromptRoomTheme.hairline, lineWidth: 1)
+                .stroke(isSelected ? rowTint.opacity(0.55) : PromptRoomTheme.hairline, lineWidth: 1)
         )
     }
 

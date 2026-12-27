@@ -100,10 +100,12 @@ struct UnifiedInspectorView: View {
                                         onToggleTurn: { viewModel.togglePromptTurn(id: $0) },
                                         onToggleGenerative: { viewModel.toggleGenerativeEdit(turnId: $0) },
                                         onToggleGenerativeMaskBlend: { viewModel.toggleGenerativeMaskEnforcement(turnId: $0) },
+                                        onInvertGenerativeMask: { viewModel.toggleGenerativeMaskInvert(turnId: $0) },
                                         onUpdateGenerativeMaskFeather: { turnId, feather in
                                             viewModel.updateGenerativeMaskFeather(turnId: turnId, feather: feather)
                                         },
                                         onToggleStep: { viewModel.toggleFilterStep(id: $0) },
+                                        onInvertStepMask: { viewModel.toggleStepMaskInvert(stepId: $0) },
                                         onInspectMaskTarget: { target in
                                             viewModel.toggleMaskOverlay(target: target)
                                         },
@@ -182,6 +184,7 @@ struct UnifiedInspectorView: View {
                 onEditObjectMask: { viewModel.beginObjectsTool() },
                 onClearObjectMask: { viewModel.clearActiveObjectMask() },
                 onClearScopeTarget: { viewModel.clearFoundationScope() },
+                onToggleInvertActiveMask: { viewModel.toggleActiveMaskInvert() },
                 onOpenManualFilterPicker: { isShowingManualFilterPicker = true },
                 onOpenGeminiSettings: onOpenGeminiSettings
             )
@@ -191,7 +194,7 @@ struct UnifiedInspectorView: View {
         .background(PromptRoomTheme.railBg)
         .sheet(isPresented: $isShowingManualFilterPicker) {
             ManualFilterPickerSheet(
-                customMaskLabel: (viewModel.activeCustomMask?.isValid == true) ? viewModel.activeCustomMask?.badgeLabel.capitalized : nil,
+                customMaskLabel: (viewModel.activeCustomMask?.isValid == true) ? viewModel.activeCustomMask?.shape.displayName : nil,
                 hasDepthMap: viewModel.hasDepthMap,
                 activeDepthLabel: (viewModel.hasDepthMap && viewModel.activeDepthMask?.isValid == true) ? viewModel.activeDepthMask?.shortPresetLabel : nil,
                 detectedObjects: viewModel.allObjectLayers,
@@ -201,7 +204,8 @@ struct UnifiedInspectorView: View {
                     if viewModel.hasDepthMap, viewModel.activeDepthMask?.isValid == true { return "depth:range" }
                     if let scope = viewModel.activeScopeTarget { return scope }
                     return "full"
-                }()
+                }(),
+                initialInverted: viewModel.isActiveScopeInverted
             ) { item, target in
                 viewModel.addManualFilter(item, target: target)
             }

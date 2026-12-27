@@ -803,6 +803,129 @@ final class StudioViewModel {
         }
     }
 
+    /// Fetches both the Nano Banana 3 depth map and auto-detected object layers concurrently in parallel
+    /// (1 button, 2 parallel NB3 calls with in-flight stagger), populating each section progressively as its response returns.
+    func fetchNB3ObjectsAndDepth() {
+        let shouldFetchDepth = !hasDepthMap && !isFetchingDepthMap
+        let shouldFetchObjects = detectedObjectLayers.isEmpty && !isDetectingObjects && !isIsolatingCustomObject
+        let refetchAll = hasDepthMap && !detectedObjectLayers.isEmpty && !isFetchingDepthMap && !isDetectingObjects && !isIsolatingCustomObject
+
+        let runDepth = shouldFetchDepth || refetchAll
+        let runObjects = shouldFetchObjects || refetchAll
+        guard runDepth || runObjects else { return }
+
+        guard GeminiSettingsStore.hasAPIKey() else {
+            isShowingGeminiSettings = true
+            errorMessage = "Add your BYOK Gemini API key to fetch Nano Banana 3 objects & depth map."
+            return
+        }
+        guard originalCIImage != nil else { return }
+        let (maskID, cleanBase) = uncroppedMaskSourceForNB3()
+        let preservedCustomIDs = Set(customObjectLayers.map(\.id))
+
+        errorMessage = nil
+        successMessage = nil
+        if runDepth { isFetchingDepthMap = true }
+        if runObjects { isDetectingObjects = true }
+
+        let t0 = Date()
+        Task { [weak self] in
+            async let depthOutcome: (succeeded: Bool, error: String?) = {
+                guard runDepth else { return (false, nil) }
+                defer {
+                    Task { @MainActor [weak self] in
+                        self?.isFetchingDepthMap = false
+                    }
+                }
+                do {
+                    let depthResult = try await GeminiImageEditService.shared.fetchDepthMap(
+                        for: cleanBase,
+                        model: nil
+                    )
+                    let ok = await CoreImageProcessor.shared.setDepthMap(
+                        rawDepth: depthResult.rawDepthImage,
+                        guideImage: cleanBase,
+                        sourceID: maskID,
+                        whiteIsNear: true
+                    )
+                    return await MainActor.run { [weak self] in
+                        guard let self, self.currentImageCacheID == maskID else { return (false, nil) }
+                        if ok {
+                            self.hasDepthMap = true
+                            self.depthMapModelName = depthResult.modelName
+                            self.depthMapElapsedSec = depthResult.elapsedSec
+                            self.sessionCloudRunCount += 1
+                            return (true, nil)
+                        } else {
+                            return (false, "Could not normalize the returned Nano Banana 3 depth map.")
+                        }
+                    }
+                } catch {
+                    return (false, error.localizedDescription)
+                }
+            }()
+
+            async let objectsOutcome: (count: Int, error: String?) = {
+                guard runObjects else { return (0, nil) }
+                defer {
+                    Task { @MainActor [weak self] in
+                        self?.isDetectingObjects = false
+                    }
+                }
+                do {
+                    let result = try await GeminiImageEditService.shared.detectObjectLayers(for: cleanBase)
+                    let verified = await CoreImageProcessor.shared.registerObjectLayers(
+                        rawSegImage: result.rawSegmentationImage,
+                        entries: result.entries,
+                        guideImage: cleanBase,
+                        sourceID: maskID,
+                        preservingIDs: preservedCustomIDs
+                    )
+                    return await MainActor.run { [weak self] in
+                        guard let self, self.currentImageCacheID == maskID else { return (0, nil) }
+                        if verified.isEmpty {
+                            return (0, "No distinct object masks were returned.")
+                        } else {
+                            self.detectedObjectLayers = verified
+                            self.sessionCloudRunCount += 1
+                            return (verified.count, nil)
+                        }
+                    }
+                } catch {
+                    return (0, error.localizedDescription)
+                }
+            }()
+
+            let (depthRes, objectsRes) = await (depthOutcome, objectsOutcome)
+
+            await MainActor.run { [weak self] in
+                guard let self, self.currentImageCacheID == maskID else { return }
+                let elapsed = Date().timeIntervalSince(t0)
+                var readyParts: [String] = []
+                if depthRes.succeeded { readyParts.append("depth map") }
+                if objectsRes.count > 0 { readyParts.append("\(objectsRes.count) object layer(s)") }
+
+                let errors = [
+                    depthRes.error.map { "Depth: \($0)" },
+                    objectsRes.error.map { "Objects: \($0)" }
+                ].compactMap { $0 }
+
+                if !readyParts.isEmpty && errors.isEmpty {
+                    self.successMessage = String(
+                        format: "NB3 ready (%@ in %.1fs) · pick any depth plane or object layer on the left.",
+                        readyParts.joined(separator: " + "),
+                        elapsed
+                    )
+                } else if !readyParts.isEmpty && !errors.isEmpty {
+                    self.successMessage = "NB3 loaded \(readyParts.joined(separator: " + "))."
+                    self.errorMessage = errors.joined(separator: " · ")
+                } else if !errors.isEmpty {
+                    self.errorMessage = errors.joined(separator: " · ")
+                }
+            }
+        }
+    }
+
     /// Fetches a pixel-aligned depth map once from Gemini Nano Banana 3 (`gemini-nano-banana-3`),
     /// normalizes + edge-snaps it via `CIGuidedFilter`, and caches it locally for 60fps depth-layer editing.
     func fetchNB3DepthMap() {
@@ -1082,7 +1205,8 @@ final class StudioViewModel {
 
     func selectDetectedObject(_ layer: DetectedObjectLayer) {
         let prevFeather = activeObjectMask?.feather ?? 0.08
-        activeObjectMask = ObjectLayerMask(layer: layer, feather: prevFeather, isInverted: false)
+        let keepInverted = (activeObjectMask?.objectID == layer.id) ? (activeObjectMask?.isInverted ?? false) : false
+        activeObjectMask = ObjectLayerMask(layer: layer, feather: prevFeather, isInverted: keepInverted)
         activeDepthMask = nil
         activeCustomMask = nil
         activeScopeTarget = nil
@@ -1098,6 +1222,33 @@ final class StudioViewModel {
     }
 
     // MARK: - Unified Scene Layer Scope Selection (Foundation Vision & GPU Scopes)
+
+    var isActiveScopeInverted: Bool {
+        if let cm = activeCustomMask, cm.isValid { return cm.isInverted }
+        if let om = activeObjectMask, om.isValid { return om.isInverted }
+        if hasDepthMap, let dm = activeDepthMask, dm.isValid { return dm.isInverted }
+        if let scope = activeScopeTarget { return scope.hasPrefix("!") }
+        return false
+    }
+
+    func toggleActiveMaskInvert() {
+        if var cm = activeCustomMask, cm.isValid {
+            cm.isInverted.toggle()
+            updateCustomMask(cm)
+        } else if var om = activeObjectMask, om.isValid {
+            om.isInverted.toggle()
+            updateActiveObjectMask(om)
+        } else if hasDepthMap, var dm = activeDepthMask, dm.isValid {
+            dm.isInverted.toggle()
+            updateActiveDepthMask(dm)
+        } else if let scope = activeScopeTarget, scope != "full" {
+            let flipped = FilterStep.toggledInvertedTarget(scope)
+            activeScopeTarget = flipped
+            selectedMaskOverlayTarget = flipped
+            isShowingMaskOverlay = true
+            refreshMaskOverlay()
+        }
+    }
 
     func selectFullImageScope() {
         activeScopeTarget = nil
@@ -2031,8 +2182,12 @@ final class StudioViewModel {
         do {
             let trailingStack = wasResetFirst ? [] : trailingFiltersAfterLatestGenerativeCheckpoint()
             let scopedRegionCandidate: CustomMaskRegion? = (activeCustomMask?.isValid == true) ? activeCustomMask : nil
+            let hasExplicitActiveScope = (scopedRegionCandidate != nil)
+                || (activeObjectMask?.isValid == true)
+                || (hasDepthMap && activeDepthMask?.isValid == true)
+                || (activeScopeTarget != nil)
             var availableLayers: [String] = []
-            if scopedRegionCandidate == nil && activeScopeTarget == nil {
+            if !hasExplicitActiveScope {
                 if hasDepthMap {
                     availableLayers.append(contentsOf: ["depth:near", "depth:mid", "depth:far"])
                 }
@@ -2263,25 +2418,35 @@ final class StudioViewModel {
             for idx in stepsToApply.indices {
                 let tgt = stepsToApply[idx].target
                 if stepsToApply[idx].depthMask == nil && hasDepthMap {
-                    switch tgt {
-                    case "depth:near":
-                        stepsToApply[idx].depthMask = .near
+                    if let scopedDepth,
+                       tgt == "depth:range" || tgt == "depth:\(scopedDepth.matchedPreset.rawValue.lowercased())" {
+                        stepsToApply[idx].depthMask = scopedDepth
                         didModifyStepMasks = true
-                    case "depth:mid":
-                        stepsToApply[idx].depthMask = .mid
-                        didModifyStepMasks = true
-                    case "depth:far":
-                        stepsToApply[idx].depthMask = .far
-                        didModifyStepMasks = true
-                    default:
-                        break
+                    } else {
+                        switch tgt {
+                        case "depth:near":
+                            stepsToApply[idx].depthMask = .near
+                            didModifyStepMasks = true
+                        case "depth:mid":
+                            stepsToApply[idx].depthMask = .mid
+                            didModifyStepMasks = true
+                        case "depth:far":
+                            stepsToApply[idx].depthMask = .far
+                            didModifyStepMasks = true
+                        default:
+                            break
+                        }
                     }
                 }
                 if stepsToApply[idx].objectMask == nil,
-                   tgt.hasPrefix("object:"),
-                   let matchedLayer = allObjectLayers.first(where: { $0.id == tgt }) {
-                    stepsToApply[idx].objectMask = ObjectLayerMask(layer: matchedLayer)
-                    didModifyStepMasks = true
+                   tgt.hasPrefix("object:") {
+                    if let scopedObject, scopedObject.objectID == tgt {
+                        stepsToApply[idx].objectMask = scopedObject
+                        didModifyStepMasks = true
+                    } else if let matchedLayer = allObjectLayers.first(where: { $0.id == tgt }) {
+                        stepsToApply[idx].objectMask = ObjectLayerMask(layer: matchedLayer)
+                        didModifyStepMasks = true
+                    }
                 }
             }
 
@@ -2323,7 +2488,8 @@ final class StudioViewModel {
             } else if let scopedDepth {
                 note = "Applied \(result.appliedNames.count) filter(s) scoped to \(scopedDepth.shortPresetLabel.lowercased())."
             } else if let scopedFoundation {
-                note = "Applied \(result.appliedNames.count) filter(s) scoped to \(scopedFoundation) layer."
+                let label = PromptRoomTheme.maskDisplayLabel(for: scopedFoundation).lowercased()
+                note = "Applied \(result.appliedNames.count) filter(s) scoped to \(label) layer."
             } else if plan.replacesActiveStack {
                 note = "Refined active stack (\(result.appliedNames.count) filter(s) now active)."
             } else if wasResetFirst {
@@ -2999,6 +3165,76 @@ final class StudioViewModel {
         reapplyTimeline(useProxy: false)
     }
 
+    func toggleGenerativeMaskInvert(turnId: UUID) {
+        cancelInFlightProxyAndSettleTasks()
+        guard let idx = promptTurns.firstIndex(where: { $0.id == turnId }),
+              var cm = promptTurns[idx].generativeEdit?.customMask else { return }
+        recordUndoSnapshot()
+        let wasInspecting = (inspectedCustomMask == cm)
+        cm.isInverted.toggle()
+        promptTurns[idx].generativeEdit?.customMask = cm
+        generativeMaskIDsByTurnID[turnId] = UUID()
+        if isShowingMaskOverlay && wasInspecting {
+            inspectedCustomMask = cm
+            refreshMaskOverlay()
+        }
+        reapplyTimeline(useProxy: false)
+    }
+
+    /// Post-apply 1-click mask inversion for any masked filter step in the pipeline inspector.
+    func toggleStepMaskInvert(stepId: UUID) {
+        cancelInFlightProxyAndSettleTasks()
+        var found: (turnIdx: Int, stepIdx: Int)?
+        for tIdx in promptTurns.indices {
+            if let sIdx = promptTurns[tIdx].filterSteps.firstIndex(where: { $0.id == stepId }) {
+                found = (tIdx, sIdx)
+                break
+            }
+        }
+        guard let found else { return }
+        let existing = promptTurns[found.turnIdx].filterSteps[found.stepIdx]
+        guard existing.canInvertMask else { return }
+
+        recordUndoSnapshot()
+        var updated = existing
+        if var om = updated.objectMask {
+            let wasInspecting = (inspectedObjectMask == om)
+            om.isInverted.toggle()
+            updated.objectMask = om
+            if isShowingMaskOverlay && wasInspecting {
+                inspectedObjectMask = om
+            }
+        } else if var dm = updated.depthMask {
+            let wasInspecting = (inspectedDepthMask == dm)
+            dm.isInverted.toggle()
+            updated.depthMask = dm
+            if isShowingMaskOverlay && wasInspecting {
+                inspectedDepthMask = dm
+            }
+        } else if var cm = updated.customMask {
+            let wasInspecting = (inspectedCustomMask == cm)
+            cm.isInverted.toggle()
+            updated.customMask = cm
+            if isShowingMaskOverlay && wasInspecting {
+                inspectedCustomMask = cm
+            }
+        } else if updated.target != "full" {
+            let oldTarget = updated.target
+            let newTarget = FilterStep.toggledInvertedTarget(oldTarget)
+            updated.target = newTarget
+            if isShowingMaskOverlay && inspectedCustomMask == nil && inspectedDepthMask == nil && inspectedObjectMask == nil && selectedMaskOverlayTarget == oldTarget {
+                selectedMaskOverlayTarget = newTarget
+            }
+        }
+
+        promptTurns[found.turnIdx].filterSteps[found.stepIdx] = updated
+        syncActiveFilterStack()
+        if isShowingMaskOverlay {
+            refreshMaskOverlay()
+        }
+        reapplyTimeline(useProxy: false)
+    }
+
     func updateGenerativeMaskFeather(turnId: UUID, feather: Double) {
         guard let idx = promptTurns.firstIndex(where: { $0.id == turnId }),
               var cm = promptTurns[idx].generativeEdit?.customMask else { return }
@@ -3026,31 +3262,40 @@ final class StudioViewModel {
         recordUndoSnapshot()
 
         let defaultParams = CoreImageProcessor.shared.defaultManualParameters(forFilterNamed: item.filterName)
-        let customMaskToAttach: CustomMaskRegion? = (target == "region" && activeCustomMask?.isValid == true) ? activeCustomMask : nil
+        let (baseTarget, targetIsInverted) = FilterStep.unwrapInvertedTarget(target)
+        let customMaskToAttach: CustomMaskRegion? = {
+            guard baseTarget == "region", var cm = activeCustomMask, cm.isValid else { return nil }
+            cm.isInverted = targetIsInverted
+            return cm
+        }()
         let objectMaskToAttach: ObjectLayerMask? = {
-            guard target.hasPrefix("object:") else { return nil }
-            if let active = activeObjectMask, active.objectID == target {
+            guard baseTarget.hasPrefix("object:") else { return nil }
+            if var active = activeObjectMask, active.objectID == baseTarget {
+                active.isInverted = targetIsInverted
                 return active
             }
-            if let layer = allObjectLayers.first(where: { $0.id == target }) {
-                return ObjectLayerMask(layer: layer)
+            if let layer = allObjectLayers.first(where: { $0.id == baseTarget }) {
+                return ObjectLayerMask(layer: layer, isInverted: targetIsInverted)
             }
             return nil
         }()
         let depthMaskToAttach: DepthRangeMask? = {
             guard hasDepthMap else { return nil }
-            switch target {
-            case "depth:near": return .near
-            case "depth:mid":  return .mid
-            case "depth:far":  return .far
-            case "depth:range": return activeDepthMask?.isValid == true ? activeDepthMask : .near
-            default: return nil
+            var mask: DepthRangeMask?
+            switch baseTarget {
+            case "depth:near": mask = .near
+            case "depth:mid":  mask = .mid
+            case "depth:far":  mask = .far
+            case "depth:range": mask = activeDepthMask?.isValid == true ? activeDepthMask : .near
+            default: mask = nil
             }
+            mask?.isInverted = targetIsInverted
+            return mask
         }()
         let effectiveTarget: String = {
-            if target == "region" && customMaskToAttach == nil { return "full" }
-            if target.hasPrefix("object:") && objectMaskToAttach == nil { return "full" }
-            if target.hasPrefix("depth:") && depthMaskToAttach == nil { return "full" }
+            if baseTarget == "region" { return customMaskToAttach == nil ? "full" : "region" }
+            if baseTarget.hasPrefix("object:") { return objectMaskToAttach == nil ? "full" : baseTarget }
+            if baseTarget.hasPrefix("depth:") { return depthMaskToAttach == nil ? "full" : baseTarget }
             return target
         }()
         let step = FilterStep(
@@ -3076,7 +3321,7 @@ final class StudioViewModel {
         } else if effectiveTarget == "full" {
             targetLabel = ""
         } else {
-            targetLabel = " (\(effectiveTarget.capitalized))"
+            targetLabel = " (\(PromptRoomTheme.maskDisplayLabel(for: effectiveTarget).capitalized))"
         }
         let turn = PromptTurn(
             userPrompt: "\(item.displayName)\(targetLabel)",
