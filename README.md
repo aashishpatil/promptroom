@@ -2,7 +2,7 @@
 
 A macOS photo editor that translates plain-English prompts into editable Apple Core Image and Metal filter chains, running locally on Apple Silicon with a fine-tuned Gemma 4 model.
 
-**[Download PromptRoom.dmg (Apple Silicon, macOS 14+)](https://github.com/aashishpatil/promptroom/releases/latest/download/PromptRoom.dmg)** · [All Releases](https://github.com/aashishpatil/promptroom/releases) · [Privacy](PRIVACY.md)
+**[Download PromptRoom.dmg (Apple Silicon, macOS 14+)](https://github.com/aashishpatil/promptroom/releases/latest/download/PromptRoom.dmg)** · [Demo Video](https://youtu.be/HNCNNkKuw_0) · [All Releases](https://github.com/aashishpatil/promptroom/releases) · [Privacy](PRIVACY.md)
 
 ---
 
@@ -22,6 +22,8 @@ AI image editing can sometimes be imprecise. Once filters are selected, you can 
 While all of the above runs locally on your Mac, you can optionally layer generative editing with a Gemini API key:
 - Select dynamic masks (for example, `"All boats"`) or depth layers that would be tedious to mask manually, then adjust them with local filters.
 - Run generative edits on the whole image or inside a lasso selection.
+
+The [demo video](https://youtu.be/HNCNNkKuw_0) shows these features in action.
 
 ### For the Creator or Developer
 Once you have the look, copy the JSON or Swift code to reconstruct the Core Image filter chain in your own app.
