@@ -23,7 +23,11 @@ While all of the above runs locally on your Mac, you can optionally layer genera
 - Select dynamic masks (for example, `"All boats"`) or depth layers that would be tedious to mask manually, then adjust them with local filters.
 - Run generative edits on the whole image or inside a lasso selection.
 
-The [demo video](https://youtu.be/HNCNNkKuw_0) shows these features in action.
+The [demo video](https://youtu.be/HNCNNkKuw_0) shows these features in action:
+- [Fine Tune Manually (0:14)](https://youtu.be/HNCNNkKuw_0?t=14)
+- [Generative Edits (0:28)](https://youtu.be/HNCNNkKuw_0?t=28)
+- [Tune Individual Layers (Local or AI) (0:46)](https://youtu.be/HNCNNkKuw_0?t=46)
+- [Tune Dynamic AI Gen Masks (1:23)](https://youtu.be/HNCNNkKuw_0?t=83)
 
 ### For the Creator or Developer
 Once you have the look, copy the JSON or Swift code to reconstruct the Core Image filter chain in your own app.
