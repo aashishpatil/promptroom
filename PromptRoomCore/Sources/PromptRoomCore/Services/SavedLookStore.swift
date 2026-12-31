@@ -3,13 +3,13 @@ import Foundation
 /// Pure-Foundation JSON persistence for user-constructed saved look recipes.
 /// Stores versioned `SavedLookRecipe` arrays in `Application Support/PromptRoom/saved_looks.json`
 /// (with automatic one-time migration from legacy `CoreImageStudio/saved_looks.json`).
-final class SavedLookStore: Sendable {
-    static let shared = SavedLookStore()
+public final class SavedLookStore: Sendable {
+    public static let shared = SavedLookStore()
 
     private let fileURL: URL
     private let legacyFileURL: URL?
 
-    init(customFileURL: URL? = nil) {
+    public init(customFileURL: URL? = nil) {
         if let customFileURL {
             self.fileURL = customFileURL
             self.legacyFileURL = nil
@@ -25,7 +25,7 @@ final class SavedLookStore: Sendable {
         }
     }
 
-    func loadAll() -> [SavedLookRecipe] {
+    public func loadAll() -> [SavedLookRecipe] {
         let fm = FileManager.default
         let sourceURL: URL
         if fm.fileExists(atPath: fileURL.path) {
@@ -43,7 +43,7 @@ final class SavedLookStore: Sendable {
         return (try? decoder.decode([SavedLookRecipe].self, from: data)) ?? []
     }
 
-    func persist(_ recipes: [SavedLookRecipe]) throws {
+    public func persist(_ recipes: [SavedLookRecipe]) throws {
         let dir = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
@@ -54,14 +54,14 @@ final class SavedLookStore: Sendable {
         try data.write(to: fileURL, options: .atomic)
     }
 
-    func exportJSON(for recipe: SavedLookRecipe) throws -> Data {
+    public func exportJSON(for recipe: SavedLookRecipe) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(recipe)
     }
 
-    func importRecipe(from data: Data) throws -> SavedLookRecipe {
+    public func importRecipe(from data: Data) throws -> SavedLookRecipe {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let decoded = try decoder.decode(SavedLookRecipe.self, from: data)

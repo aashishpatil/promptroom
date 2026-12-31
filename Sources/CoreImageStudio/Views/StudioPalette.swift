@@ -1,4 +1,5 @@
 import SwiftUI
+import PromptRoomCore
 
 // MARK: - Icon-Harmonized Dark Studio Palette
 

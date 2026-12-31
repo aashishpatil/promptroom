@@ -1,4 +1,5 @@
 import SwiftUI
+import PromptRoomCore
 
 // MARK: - Shared Normalized Rect Resize Geometry (Crop & Shape Masks)
 

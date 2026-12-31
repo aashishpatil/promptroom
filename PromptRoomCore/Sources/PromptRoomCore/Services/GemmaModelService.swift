@@ -86,7 +86,7 @@ private struct TransformersTokenizerLoader: MLXLMCommon.TokenizerLoader {
     }
 }
 
-enum PromptIntent: Equatable, Sendable {
+public enum PromptIntent: Equatable, Sendable {
     /// Cancel/clear all previous filters and revert to the original image.
     case cancelAllPrevious
     /// Undo only the most recent prompt turn.
@@ -100,18 +100,18 @@ enum PromptIntent: Equatable, Sendable {
 /// Unified result returned by `GemmaModelService.fetchEditPlan(...)`.
 /// Supports local Core Image filters, Gemini Nano Banana generative edits, or hybrid (generative + filters),
 /// plus optional single-pass v5 `plannedTasks` scratchpad checklist.
-struct EditPlan: Sendable {
-    let plannedTasks: [String]
-    let generativePrompt: String?
-    let filterSteps: [FilterStep]
-    let rawJSON: String
-    let translatedIntent: String?
-    let replacesActiveStack: Bool
-    let llmLatencySec: Double?
-    let promptTokenCount: Int?
-    let generationTokenCount: Int?
+public struct EditPlan: Sendable {
+    public let plannedTasks: [String]
+    public let generativePrompt: String?
+    public let filterSteps: [FilterStep]
+    public let rawJSON: String
+    public let translatedIntent: String?
+    public let replacesActiveStack: Bool
+    public let llmLatencySec: Double?
+    public let promptTokenCount: Int?
+    public let generationTokenCount: Int?
 
-    init(
+    public init(
         plannedTasks: [String],
         generativePrompt: String?,
         filterSteps: [FilterStep],
@@ -133,7 +133,7 @@ struct EditPlan: Sendable {
         self.generationTokenCount = generationTokenCount
     }
 
-    var routeKind: TurnRouteKind {
+    public var routeKind: TurnRouteKind {
         if generativePrompt != nil && !filterSteps.isEmpty {
             return .hybrid
         }
@@ -193,13 +193,13 @@ private struct RawPlannedAction: Decodable {
     }
 }
 
-enum GemmaServiceError: LocalizedError {
+public enum GemmaServiceError: LocalizedError {
     case emptyPrompt
     case adapterNotFound(String)
     case invalidJSONResponse(String)
     case modelInvocationFailed(String)
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .emptyPrompt:
             return "Please enter a description of the image effect you want."
@@ -568,10 +568,101 @@ private struct SchemaTrieLogitProcessor: LogitProcessor, Sendable {
     }
 }
 
-// MARK: - Native In-Process MLX Gemma 4 E4B + LoRA Service
+// MARK: - Platform-Aware Runtime Profile (macOS E4B / iOS E2B)
 
-actor GemmaModelService {
-    static let shared = GemmaModelService()
+/// Configures base Gemma model variant, memory cache limits, disk space thresholds, and optional asset overrides.
+public struct GemmaRuntimeProfile: @unchecked Sendable {
+    public let displayName: String
+    public let cacheFolderMatchToken: String
+    public let bundledModelSubpath: String
+    public let hubConfiguration: ModelConfiguration
+    public let mlxCacheLimitBytes: Int
+    public let estimatedDownloadBytes: Int64
+    public let minimumRequiredDiskBytes: Int64
+    public let adapterDirectoryOverride: URL?
+    public let localBaseModelDirectoryOverride: URL?
+
+    public init(
+        displayName: String,
+        cacheFolderMatchToken: String,
+        bundledModelSubpath: String,
+        hubConfiguration: ModelConfiguration,
+        mlxCacheLimitBytes: Int,
+        estimatedDownloadBytes: Int64,
+        minimumRequiredDiskBytes: Int64,
+        adapterDirectoryOverride: URL? = nil,
+        localBaseModelDirectoryOverride: URL? = nil
+    ) {
+        self.displayName = displayName
+        self.cacheFolderMatchToken = cacheFolderMatchToken
+        self.bundledModelSubpath = bundledModelSubpath
+        self.hubConfiguration = hubConfiguration
+        self.mlxCacheLimitBytes = mlxCacheLimitBytes
+        self.estimatedDownloadBytes = estimatedDownloadBytes
+        self.minimumRequiredDiskBytes = minimumRequiredDiskBytes
+        self.adapterDirectoryOverride = adapterDirectoryOverride
+        self.localBaseModelDirectoryOverride = localBaseModelDirectoryOverride
+    }
+
+    /// Desktop macOS profile: Gemma 4 E4B 4-bit (~5.15 GB download, 512 MB MLX cache).
+    public static let macOSE4B = GemmaRuntimeProfile(
+        displayName: "Gemma 4 E4B",
+        cacheFolderMatchToken: "gemma-4-e4b",
+        bundledModelSubpath: "Models/gemma-4-e4b-it-4bit",
+        hubConfiguration: VLMRegistry.gemma4_E4B_it_4bit,
+        mlxCacheLimitBytes: 512 * 1024 * 1024,
+        estimatedDownloadBytes: 5_150_000_000,
+        minimumRequiredDiskBytes: 7_500_000_000
+    )
+
+    /// Mobile iOS/iPadOS profile: Gemma 4 E2B 4-bit (~2.55 GB download, tight 32 MB MLX cache to avoid Jetsam OOM).
+    public static let iOSE2B = GemmaRuntimeProfile(
+        displayName: "Gemma 4 E2B",
+        cacheFolderMatchToken: "gemma-4-e2b",
+        bundledModelSubpath: "Models/gemma-4-e2b-it-4bit",
+        hubConfiguration: VLMRegistry.gemma4_E2B_it_4bit,
+        mlxCacheLimitBytes: 32 * 1024 * 1024,
+        estimatedDownloadBytes: 2_550_000_000,
+        minimumRequiredDiskBytes: 4_000_000_000
+    )
+
+    /// Platform default profile (`macOSE4B` on macOS, `iOSE2B` on iOS).
+    public static var platformDefault: GemmaRuntimeProfile {
+        #if os(iOS)
+        return .iOSE2B
+        #else
+        return .macOSE4B
+        #endif
+    }
+}
+
+// MARK: - Pluggable Edit Planner Protocol
+
+/// Abstraction over local (on-device Gemma) or remote (managed proxy / BYOK cloud) edit planners.
+public protocol EditPlanner: Sendable {
+    nonisolated func classifyIntent(for rawPrompt: String) -> PromptIntent
+
+    func fetchEditPlan(
+        for prompt: String,
+        image: CIImage?,
+        activeStack: [FilterStep],
+        availableLayerTargets: [String],
+        forceVision: Bool,
+        routingMode: EditRoutingMode,
+        onStateChange: (@Sendable (ModelLoadState) -> Void)?
+    ) async throws -> EditPlan
+}
+
+// MARK: - Native In-Process MLX Gemma 4 + LoRA Service
+
+public actor GemmaModelService: EditPlanner {
+    public static let shared = GemmaModelService()
+
+    public let profile: GemmaRuntimeProfile
+
+    public init(profile: GemmaRuntimeProfile = .platformDefault) {
+        self.profile = profile
+    }
 
     private let devProjectRootPath: String? = {
         guard let raw = ProcessInfo.processInfo.environment["PROMPTROOM_DEV_ROOT"], !raw.isEmpty else {
@@ -589,8 +680,8 @@ actor GemmaModelService {
     private var modelContainer: ModelContainer?
     private var compiledTries: CompiledSchemaTries?
     private var prefixCacheEntry: PrefixCacheEntry?
-    private(set) var prefixCacheTokenCount: Int = 0
-    private(set) var prefixCacheStatus: String = "not initialized"
+    public private(set) var prefixCacheTokenCount: Int = 0
+    public private(set) var prefixCacheStatus: String = "not initialized"
     private var loadedSourceDescription: String = ""
     private var loadingTask: Task<ModelContainer, Error>?
 
@@ -648,7 +739,7 @@ actor GemmaModelService {
 
     /// Shared concise system prompt for the fine-tuned PromptRoom v9 LoRA planner
     /// (compact `{"steps":[...]}` schema, canonical LUTs, DepthBokeh, dynamic scene layers, and Gemini routing).
-    /// Must match the LoRA adapter training system prompt byte-for-byte.
+    /// Must match `V9_SYSTEM_PROMPT` in `scripts/build_dataset_v9.py` and `scripts/release_gate.py` byte-for-byte.
     private static let plannerSystemPrompt = """
     You are PromptRoom's Core Image, Metal & Generative edit planner.
     Output ONLY compact JSON: {"steps":[{"filterName":"...","target":"<scope>","parameters":{...}}]}.
@@ -719,7 +810,7 @@ actor GemmaModelService {
     ]
 
     /// Classifies whether the user prompt asks to cancel/reset previous filters or stack on top.
-    nonisolated func classifyIntent(for rawPrompt: String) -> PromptIntent {
+    public nonisolated func classifyIntent(for rawPrompt: String) -> PromptIntent {
         let trimmed = rawPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = trimmed.lowercased()
 
@@ -794,14 +885,14 @@ actor GemmaModelService {
 
     // MARK: - Model & LoRA Adapter Loading (Local Dev / Bundled / HF First-Launch Download with Disk Check & Cancel)
 
-    /// Minimum free disk space required before auto-downloading the ~5.1 GB Gemma 4 E4B 4-bit weights.
-    static let minimumRequiredDiskBytes: Int64 = 7_500_000_000
-    static let estimatedDownloadBytes: Int64 = 5_150_000_000
+    /// Minimum free disk space required before auto-downloading the platform's default Gemma 4 4-bit weights.
+    public static var minimumRequiredDiskBytes: Int64 { GemmaRuntimeProfile.platformDefault.minimumRequiredDiskBytes }
+    public static var estimatedDownloadBytes: Int64 { GemmaRuntimeProfile.platformDefault.estimatedDownloadBytes }
 
-    /// Returns available disk bytes on the user's home volume (for pre-flight download checks).
-    nonisolated static func availableDiskSpaceBytes() -> Int64? {
-        let homeURL = FileManager.default.homeDirectoryForCurrentUser
-        let values = try? homeURL.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+    /// Returns available disk bytes on the active volume (for pre-flight download checks on macOS and iOS).
+    public nonisolated static func availableDiskSpaceBytes() -> Int64? {
+        let volumeURL = PromptRoomCoreResources.volumeCheckURL()
+        let values = try? volumeURL.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
         if let important = values?.volumeAvailableCapacityForImportantUsage, important > 0 {
             return important
         }
@@ -816,22 +907,19 @@ actor GemmaModelService {
         CommandLine.arguments.contains("--force-hf-download")
     }
 
-    /// Checks whether Gemma 4 E4B base weights are already present locally (workspace, bundle, or Hugging Face cache).
-    nonisolated func isBaseModelCachedLocally() -> Bool {
+    /// Checks whether Gemma 4 base weights are already present locally (workspace, bundle, or Hugging Face cache).
+    public nonisolated func isBaseModelCachedLocally() -> Bool {
         if !Self.forceHuggingFaceDownload,
-           Self.resolveLocalBaseModelDirectory(devRoot: devProjectRootPath) != nil {
+           Self.resolveLocalBaseModelDirectory(profile: profile, devRoot: devProjectRootPath) != nil {
             return true
         }
-        // Check common Hugging Face hub cache locations for mlx-community/gemma-4-e4b-it-4bit
+        // Check platform Hugging Face hub cache locations for the active Gemma 4 variant
         let fm = FileManager.default
-        let home = fm.homeDirectoryForCurrentUser
-        let cacheRoots: [URL] = [
-            home.appendingPathComponent(".cache/huggingface/hub", isDirectory: true),
-            home.appendingPathComponent("Library/Caches/huggingface/hub", isDirectory: true)
-        ]
+        let cacheRoots = PromptRoomCoreResources.huggingFaceCacheRoots()
+        let matchToken = profile.cacheFolderMatchToken.lowercased()
         for root in cacheRoots {
             guard let entries = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { continue }
-            for entry in entries where entry.lastPathComponent.lowercased().contains("gemma-4-e4b") {
+            for entry in entries where entry.lastPathComponent.lowercased().contains(matchToken) {
                 let snapshots = entry.appendingPathComponent("snapshots", isDirectory: true)
                 if let snaps = try? fm.contentsOfDirectory(at: snapshots, includingPropertiesForKeys: nil) {
                     for snap in snaps {
@@ -849,9 +937,27 @@ actor GemmaModelService {
     }
 
     /// Cancels an active first-launch download/load task cleanly so the user can skip or pause without stalling.
-    func cancelModelLoading() {
+    public func cancelModelLoading() {
         loadingTask?.cancel()
         loadingTask = nil
+    }
+
+    /// Releases transient MLX Metal allocator buffers without unloading weights (recommended after inference / before 48 MP exports on iOS).
+    public func clearMemoryCache() {
+        MLX.Memory.clearCache()
+    }
+
+    /// Unloads the in-memory model container, prefix KV-cache, and Metal buffers (for iOS memory warnings or backgrounding).
+    public func unloadModel() {
+        loadingTask?.cancel()
+        loadingTask = nil
+        modelContainer = nil
+        compiledTries = nil
+        prefixCacheEntry = nil
+        prefixCacheTokenCount = 0
+        prefixCacheStatus = "unloaded"
+        loadedSourceDescription = ""
+        MLX.Memory.clearCache()
     }
 
     /// Helper for smooth, accurate download byte/speed/ETA tracking across `Foundation.Progress` trees.
@@ -914,9 +1020,9 @@ actor GemmaModelService {
         }
     }
 
-    /// Loads base Gemma 4 E4B on Metal and injects our bundled Core Image LoRA adapter (53 MB).
+    /// Loads base Gemma 4 on Metal and injects our bundled Core Image LoRA adapter.
     /// Coalesces concurrent calls so the model is loaded only once per app session.
-    func ensureModelLoaded(
+    public func ensureModelLoaded(
         onStateChange: (@Sendable (ModelLoadState) -> Void)? = nil
     ) async throws -> ModelContainer {
         if let existing = modelContainer {
@@ -928,16 +1034,18 @@ actor GemmaModelService {
             return try await inFlight.value
         }
 
+        let activeProfile = self.profile
+        let devRoot = self.devProjectRootPath
         let task = Task<ModelContainer, Error> {
             // Cap MLX Metal buffer cache so Core Image + MLX share unified memory smoothly
-            MLX.Memory.cacheLimit = 512 * 1024 * 1024
+            MLX.Memory.cacheLimit = activeProfile.mlxCacheLimitBytes
 
             let configuration: ModelConfiguration
             let sourceLabel: String
 
             if !Self.forceHuggingFaceDownload,
-               let localModelDir = Self.resolveLocalBaseModelDirectory(devRoot: devProjectRootPath) {
-                onStateChange?(.loading(message: "Loading Gemma 4 E4B Vision + Text on Metal…", step: 2))
+               let localModelDir = Self.resolveLocalBaseModelDirectory(profile: activeProfile, devRoot: devRoot) {
+                onStateChange?(.loading(message: "Loading \(activeProfile.displayName) Vision + Text on Metal…", step: 2))
                 configuration = ModelConfiguration(
                     directory: localModelDir,
                     extraEOSTokens: ["<turn|>"]
@@ -947,11 +1055,11 @@ actor GemmaModelService {
                 onStateChange?(.downloading(ModelDownloadProgress(
                     fraction: 0.0,
                     completedBytes: 0,
-                    totalBytes: Self.estimatedDownloadBytes,
+                    totalBytes: activeProfile.estimatedDownloadBytes,
                     bytesPerSecond: nil,
                     estimatedSecondsRemaining: nil
                 )))
-                configuration = VLMRegistry.gemma4_E4B_it_4bit
+                configuration = activeProfile.hubConfiguration
                 sourceLabel = "Cached Metal · Vision Ready"
             }
 
@@ -968,7 +1076,7 @@ actor GemmaModelService {
                             onStateChange?(.downloading(snap))
                         }
                     } else {
-                        onStateChange?(.loading(message: "Loading Gemma 4 E4B Vision weights on Metal…", step: 2))
+                        onStateChange?(.loading(message: "Loading \(activeProfile.displayName) Vision weights on Metal…", step: 2))
                     }
                 }
             )
@@ -976,14 +1084,13 @@ actor GemmaModelService {
 
             // Load our bundled BF16 Core Image v10 LoRA adapter on top of the base model
             onStateChange?(.loading(message: "Injecting Core Image v10 LoRA adapter…", step: 3))
-            guard let adapterDir = Self.resolveAdapterDirectory(devRoot: devProjectRootPath) else {
+            guard let adapterDir = Self.resolveAdapterDirectory(profile: activeProfile, devRoot: devRoot) else {
                 throw GemmaServiceError.adapterNotFound(
                     "Missing CoreImageAdapter/adapters.safetensors in app bundle or workspace."
                 )
             }
 
             let adapter = try LoRAContainer.from(directory: adapterDir)
-            let devRoot = self.devProjectRootPath
             let loadedTuple: (CompiledSchemaTries?, PrefixCacheEntry?, String) = try await container.perform { context in
                 try adapter.load(into: context.model)
                 context.model.setLoRAEnabled(true)
@@ -1025,7 +1132,7 @@ actor GemmaModelService {
     // MARK: - Vision-Aware & Direct-First Inference Pipeline
 
     /// Returns `true` when the user prompt asks to inspect, diagnose, or auto-enhance the actual photograph.
-    nonisolated static func shouldUseVisionInspection(for prompt: String) -> Bool {
+    public nonisolated static func shouldUseVisionInspection(for prompt: String) -> Bool {
         let lower = prompt.lowercased()
         let diagnosticPhrases = [
             "auto enhance",
@@ -1088,7 +1195,7 @@ actor GemmaModelService {
     }
 
     /// Downscales and bakes any `CIImage` into a compact sRGB `CGImage` (<= 512px) for fast Gemma 4 Vision encoding.
-    nonisolated static func prepareCGImageForVision(_ image: CIImage, maxDimension: CGFloat = 512.0) -> CGImage? {
+    public nonisolated static func prepareCGImageForVision(_ image: CIImage, maxDimension: CGFloat = 512.0) -> CGImage? {
         let extent = image.extent
         guard !extent.isEmpty, extent.width.isFinite, extent.height.isFinite, extent.width > 0, extent.height > 0 else {
             return nil
@@ -1112,7 +1219,7 @@ actor GemmaModelService {
 
     /// Detects conversational follow-up refinements referencing the existing active filter stack
     /// (e.g., "make it less intense", "dial it back", "remove the vignette", "less grain", "softer depth bokeh").
-    nonisolated static func shouldTreatAsStackRefinement(prompt: String, activeStack: [FilterStep]) -> Bool {
+    public nonisolated static func shouldTreatAsStackRefinement(prompt: String, activeStack: [FilterStep]) -> Bool {
         guard !activeStack.isEmpty else { return false }
         let lower = prompt.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let refinementPatterns = [
@@ -1389,7 +1496,7 @@ actor GemmaModelService {
     }
 
     /// Backward-compatible wrapper returning a filter-only chain (used by CLI eval/benchmark harness).
-    func fetchFilterChain(
+    public func fetchFilterChain(
         for prompt: String,
         image: CIImage? = nil,
         activeStack: [FilterStep] = [],
@@ -1415,7 +1522,7 @@ actor GemmaModelService {
     ///   1. Unified Single-Pass v4 LoRA: emits `[CIFilter...]` OR `[GenerativeEdit]` OR hybrid `[GenerativeEdit, CIFilter...]` in 1 pass.
     ///   2. Base Gemma VLM/Text Fallback: if Pass 1 fails strict validation (or Vision is forced), inspects photo/text and can output
     ///      either Core Image atomic lines or `GENERATIVE: ...` (+ optional Core Image lines).
-    func fetchEditPlan(
+    public func fetchEditPlan(
         for prompt: String,
         image: CIImage? = nil,
         activeStack: [FilterStep] = [],
@@ -1808,6 +1915,56 @@ actor GemmaModelService {
         )
     }
 
+    /// Public read-only access to PromptRoom's canonical planner system prompt so alternate cloud planners
+    /// can emit the exact same `{"steps":[...]}` schema and reuse `parseAndValidateEditPlan(...)`.
+    public nonisolated static var sharedPlannerSystemPrompt: String {
+        plannerSystemPrompt
+    }
+
+    /// Validates, clamps, and normalizes a raw `{"steps":[...]}` (or `[...]`) planner JSON response into a verified `EditPlan`.
+    /// Shared across on-device Gemma and any external/cloud `EditPlanner` backend.
+    public nonisolated static func parseAndValidateEditPlan(
+        rawJSON: String,
+        prompt: String = "",
+        allowGenerative: Bool = true,
+        availableLayerTargets: [String] = [],
+        replacesActiveStack: Bool = false,
+        translatedIntent: String? = nil,
+        llmLatencySec: Double? = nil,
+        promptTokenCount: Int? = nil,
+        generationTokenCount: Int? = nil
+    ) -> EditPlan? {
+        let baseStaticTargets: Set<String> = Set(
+            ["full", "subject", "background", "face", "top"] + MetalFilterEngine.gpuMaskTargets
+        )
+        let embeddedTargets = extractEmbeddedDynamicTargets(from: prompt)
+        let dynamicTargets = Set(availableLayerTargets + embeddedTargets)
+            .filter { $0 == "region" || $0.hasPrefix("depth:") || $0.hasPrefix("object:") }
+        let validTargets = baseStaticTargets.union(dynamicTargets)
+
+        guard let validated = validateStrictDirectPlan(
+            raw: rawJSON,
+            validTargets: validTargets,
+            prompt: prompt,
+            allowGenerative: allowGenerative
+        ) else {
+            return nil
+        }
+
+        let cleanJSON = encodeCleanJSON(steps: validated.filterSteps, fallback: rawJSON)
+        return EditPlan(
+            plannedTasks: validated.plannedTasks,
+            generativePrompt: validated.generativePrompt,
+            filterSteps: validated.filterSteps,
+            rawJSON: cleanJSON,
+            translatedIntent: translatedIntent,
+            replacesActiveStack: replacesActiveStack,
+            llmLatencySec: llmLatencySec,
+            promptTokenCount: promptTokenCount,
+            generationTokenCount: generationTokenCount
+        )
+    }
+
     /// Parses either v5 `{"tasks":[...],"steps":[...]}` or legacy `[...]` payloads cleanly.
     private static func decodePlannedPayload(from raw: String) -> (tasks: [String], actions: [RawPlannedAction])? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2025,31 +2182,39 @@ actor GemmaModelService {
 
     // MARK: - Helpers (Path Resolution, Intent Parsing, Trie Compilation)
 
-    private static func resolveLocalBaseModelDirectory(devRoot: String?) -> URL? {
+    private static func resolveLocalBaseModelDirectory(profile: GemmaRuntimeProfile, devRoot: String?) -> URL? {
         let fm = FileManager.default
         var candidates: [URL] = []
 
+        if let overrideDir = profile.localBaseModelDirectoryOverride {
+            candidates.append(overrideDir)
+        }
         if let resURL = Bundle.main.resourceURL {
-            candidates.append(resURL.appendingPathComponent("Models/gemma-4-e4b-it-4bit", isDirectory: true))
+            candidates.append(resURL.appendingPathComponent(profile.bundledModelSubpath, isDirectory: true))
         }
         if let devRoot, !devRoot.isEmpty {
-            candidates.append(URL(fileURLWithPath: "\(devRoot)/models/base/gemma-4-e4b-it-4bit", isDirectory: true))
+            let folderName = URL(fileURLWithPath: profile.bundledModelSubpath).lastPathComponent
+            candidates.append(URL(fileURLWithPath: "\(devRoot)/models/base/\(folderName)", isDirectory: true))
         }
 
         for dir in candidates {
             let config = dir.appendingPathComponent("config.json").path
             let weights = dir.appendingPathComponent("model.safetensors").path
-            if fm.fileExists(atPath: config) && fm.fileExists(atPath: weights) {
+            let index = dir.appendingPathComponent("model.safetensors.index.json").path
+            if fm.fileExists(atPath: config) && (fm.fileExists(atPath: weights) || fm.fileExists(atPath: index)) {
                 return dir
             }
         }
         return nil
     }
 
-    private static func resolveAdapterDirectory(devRoot: String?) -> URL? {
+    private static func resolveAdapterDirectory(profile: GemmaRuntimeProfile, devRoot: String?) -> URL? {
         let fm = FileManager.default
         var candidates: [URL] = []
 
+        if let overrideDir = profile.adapterDirectoryOverride {
+            candidates.append(overrideDir)
+        }
         if let resURL = Bundle.main.resourceURL {
             candidates.append(resURL.appendingPathComponent("CoreImageAdapter", isDirectory: true))
         }
@@ -2070,27 +2235,19 @@ actor GemmaModelService {
 
     private static func loadVisualSingleImageFilterNames(devRoot: String?) -> [String] {
         let customForV9 = MetalFilterEngine.customFilterNames + ["GenerativeEdit"]
-        var catalogCandidates: [URL] = []
-        if let bundleCatalog = Bundle.main.url(forResource: "unified_verified_catalog", withExtension: "json") {
-            catalogCandidates.append(bundleCatalog)
-        }
-        if let devRoot, !devRoot.isEmpty {
-            catalogCandidates.append(URL(fileURLWithPath: "\(devRoot)/Resources/unified_verified_catalog.json"))
-        }
-
-        for url in catalogCandidates {
-            if let data = try? Data(contentsOf: url),
-               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let filters = root["filters"] as? [[String: Any]] {
-                let names = filters.compactMap { entry -> String? in
-                    guard let takesInput = entry["takesInputImage"] as? Bool, takesInput,
-                          let name = entry["filterName"] as? String else { return nil }
-                    if excludedFilterPatterns.contains(where: { name.contains($0) }) { return nil }
-                    return name
-                }.sorted()
-                if !names.isEmpty {
-                    return Array(Set(names + customForV9)).sorted()
-                }
+        if let url = PromptRoomCoreResources.unifiedCatalogURL(devRoot: devRoot),
+           let data = try? Data(contentsOf: url),
+           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let filters = root["filters"] as? [[String: Any]] {
+            let names = filters.compactMap { entry -> String? in
+                guard let takesInput = entry["takesInputImage"] as? Bool, takesInput,
+                      let name = entry["filterName"] as? String,
+                      CoreImageProcessor.validFilterNames.contains(name) else { return nil }
+                if excludedFilterPatterns.contains(where: { name.contains($0) }) { return nil }
+                return name
+            }.sorted()
+            if !names.isEmpty {
+                return Array(Set(names + customForV9)).sorted()
             }
         }
 

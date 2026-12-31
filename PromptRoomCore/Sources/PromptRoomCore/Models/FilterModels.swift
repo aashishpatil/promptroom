@@ -1,12 +1,13 @@
+import CoreGraphics
 import Foundation
 
 /// Represents a scalar parameter value (`Double`, `Int`, `Bool`, or `String` enum) returned by the fine-tuned Gemma 4 model.
-enum ScalarValue: Codable, Equatable, Sendable {
+public enum ScalarValue: Codable, Equatable, Sendable {
     case number(Double)
     case boolean(Bool)
     case string(String)
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         if let boolVal = try? container.decode(Bool.self) {
             self = .boolean(boolVal)
@@ -25,7 +26,7 @@ enum ScalarValue: Codable, Equatable, Sendable {
         }
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         switch self {
         case .number(let d):
@@ -37,28 +38,28 @@ enum ScalarValue: Codable, Equatable, Sendable {
         }
     }
 
-    var doubleValue: Double? {
+    public var doubleValue: Double? {
         switch self {
         case .number(let d): return d
         case .boolean, .string: return nil
         }
     }
 
-    var boolValue: Bool? {
+    public var boolValue: Bool? {
         switch self {
         case .boolean(let b): return b
         case .number, .string: return nil
         }
     }
 
-    var stringValue: String? {
+    public var stringValue: String? {
         switch self {
         case .string(let s): return s
         case .number, .boolean: return nil
         }
     }
 
-    var nsNumber: NSNumber {
+    public var nsNumber: NSNumber {
         switch self {
         case .number(let d):
             return NSNumber(value: d)
@@ -69,7 +70,7 @@ enum ScalarValue: Codable, Equatable, Sendable {
         }
     }
 
-    var displayString: String {
+    public var displayString: String {
         switch self {
         case .number(let d):
             if d.rounded() == d {
@@ -87,11 +88,16 @@ enum ScalarValue: Codable, Equatable, Sendable {
 // MARK: - Normalized Geometry, Crop & Custom Region Masks
 
 /// Top-left normalized point (`0.0...1.0` in both axes) independent of proxy vs. full-res pixel dimensions.
-struct NormalizedPoint: Codable, Equatable, Hashable, Sendable {
-    var x: Double
-    var y: Double
+public struct NormalizedPoint: Codable, Equatable, Hashable, Sendable {
+    public var x: Double
+    public var y: Double
 
-    func clamped() -> NormalizedPoint {
+    public init(x: Double, y: Double) {
+        self.x = x
+        self.y = y
+    }
+
+    public func clamped() -> NormalizedPoint {
         NormalizedPoint(
             x: min(max(x, 0.0), 1.0),
             y: min(max(y, 0.0), 1.0)
@@ -100,26 +106,33 @@ struct NormalizedPoint: Codable, Equatable, Hashable, Sendable {
 }
 
 /// Top-left normalized rectangle (`0.0...1.0`) for non-destructive cropping and custom shape masks.
-struct NormalizedRect: Codable, Equatable, Hashable, Sendable {
-    var x: Double
-    var y: Double
-    var width: Double
-    var height: Double
+public struct NormalizedRect: Codable, Equatable, Hashable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
 
-    static let full = NormalizedRect(x: 0.0, y: 0.0, width: 1.0, height: 1.0)
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
 
-    var isFull: Bool {
+    public static let full = NormalizedRect(x: 0.0, y: 0.0, width: 1.0, height: 1.0)
+
+    public var isFull: Bool {
         x <= 0.002 && y <= 0.002 && width >= 0.996 && height >= 0.996
     }
 
-    var minX: Double { x }
-    var minY: Double { y }
-    var maxX: Double { x + width }
-    var maxY: Double { y + height }
-    var midX: Double { x + width * 0.5 }
-    var midY: Double { y + height * 0.5 }
+    public var minX: Double { x }
+    public var minY: Double { y }
+    public var maxX: Double { x + width }
+    public var maxY: Double { y + height }
+    public var midX: Double { x + width * 0.5 }
+    public var midY: Double { y + height * 0.5 }
 
-    func clamped(minSize: Double = 0.04) -> NormalizedRect {
+    public func clamped(minSize: Double = 0.04) -> NormalizedRect {
         let w = min(max(width, minSize), 1.0)
         let h = min(max(height, minSize), 1.0)
         let cx = min(max(x, 0.0), 1.0 - w)
@@ -128,7 +141,7 @@ struct NormalizedRect: Codable, Equatable, Hashable, Sendable {
     }
 
     /// Converts top-left normalized coordinates into bottom-left Core Image pixel coordinates inside `extent`.
-    func toCIImageRect(in extent: CGRect) -> CGRect {
+    public func toCIImageRect(in extent: CGRect) -> CGRect {
         let clampedRect = clamped(minSize: 0.01)
         let ciX = extent.origin.x + CGFloat(clampedRect.x) * extent.width
         let ciW = CGFloat(clampedRect.width) * extent.width
@@ -139,7 +152,7 @@ struct NormalizedRect: Codable, Equatable, Hashable, Sendable {
 }
 
 /// Aspect ratio presets for non-destructive image cropping.
-enum CropAspectPreset: String, CaseIterable, Identifiable, Sendable {
+public enum CropAspectPreset: String, CaseIterable, Identifiable, Sendable {
     case free = "Free"
     case original = "Original"
     case square = "1:1"
@@ -148,10 +161,10 @@ enum CropAspectPreset: String, CaseIterable, Identifiable, Sendable {
     case sixteenNine = "16:9"
     case nineSixteen = "9:16"
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
     /// Returns target `width / height` ratio in pixel space, or `nil` for unconstrained freeform cropping.
-    func pixelRatio(forImageSize size: CGSize) -> Double? {
+    public func pixelRatio(forImageSize size: CGSize) -> Double? {
         switch self {
         case .free: return nil
         case .original:
@@ -165,24 +178,24 @@ enum CropAspectPreset: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    func targetAspectRatio(originalImageAspect: Double) -> Double? {
+    public func targetAspectRatio(originalImageAspect: Double) -> Double? {
         pixelRatio(forImageSize: CGSize(width: max(0.05, originalImageAspect), height: 1.0))
     }
 }
 
 /// Supported user-drawn geometric and freehand custom mask shapes.
-enum CustomMaskShape: String, CaseIterable, Identifiable, Codable, Equatable, Hashable, Sendable {
+public enum CustomMaskShape: String, CaseIterable, Identifiable, Codable, Equatable, Hashable, Sendable {
     case circle = "Circle"
     case oval = "Oval"
     case square = "Square"
     case rectangle = "Rectangle"
     case lasso = "Lasso"
 
-    var id: String { rawValue }
-    var displayName: String { rawValue }
-    var systemImage: String { symbolName }
+    public var id: String { rawValue }
+    public var displayName: String { rawValue }
+    public var systemImage: String { symbolName }
 
-    var symbolName: String {
+    public var symbolName: String {
         switch self {
         case .circle: return "circle"
         case .oval: return "oval"
@@ -192,7 +205,7 @@ enum CustomMaskShape: String, CaseIterable, Identifiable, Codable, Equatable, Ha
         }
     }
 
-    var shortBadgeLabel: String {
+    public var shortBadgeLabel: String {
         switch self {
         case .circle: return "CIRCLE"
         case .oval: return "OVAL"
@@ -202,24 +215,24 @@ enum CustomMaskShape: String, CaseIterable, Identifiable, Codable, Equatable, Ha
         }
     }
 
-    var isAspectLocked: Bool {
+    public var isAspectLocked: Bool {
         self == .circle || self == .square
     }
 
-    var isLasso: Bool {
+    public var isLasso: Bool {
         self == .lasso
     }
 }
 
 /// User-drawn shape or freehand lasso mask stored in normalized `0.0...1.0` image coordinates.
-struct CustomMaskRegion: Codable, Equatable, Hashable, Sendable {
-    var shape: CustomMaskShape
-    var rect: NormalizedRect
-    var lassoPoints: [NormalizedPoint]
-    var feather: Double // 0.0 (crisp edge) ... 1.0 (soft darkroom feather)
-    var isInverted: Bool
+public struct CustomMaskRegion: Codable, Equatable, Hashable, Sendable {
+    public var shape: CustomMaskShape
+    public var rect: NormalizedRect
+    public var lassoPoints: [NormalizedPoint]
+    public var feather: Double // 0.0 (crisp edge) ... 1.0 (soft darkroom feather)
+    public var isInverted: Bool
 
-    init(
+    public init(
         shape: CustomMaskShape = .oval,
         rect: NormalizedRect = NormalizedRect(x: 0.25, y: 0.20, width: 0.50, height: 0.60),
         lassoPoints: [NormalizedPoint] = [],
@@ -233,19 +246,19 @@ struct CustomMaskRegion: Codable, Equatable, Hashable, Sendable {
         self.isInverted = isInverted
     }
 
-    var isValid: Bool {
+    public var isValid: Bool {
         if shape.isLasso {
             return lassoPoints.count >= 3
         }
         return rect.width >= 0.02 && rect.height >= 0.02
     }
 
-    var badgeLabel: String {
+    public var badgeLabel: String {
         isInverted ? "OUTSIDE \(shape.shortBadgeLabel)" : shape.shortBadgeLabel
     }
 
     /// Creates a centered default shape region respecting image aspect ratio for `Circle` / `Square`.
-    static func defaultRegion(for shape: CustomMaskShape, imageAspect: Double) -> CustomMaskRegion {
+    public static func defaultRegion(for shape: CustomMaskShape, imageAspect: Double) -> CustomMaskRegion {
         if shape.isLasso {
             return CustomMaskRegion(shape: .lasso, rect: .full, lassoPoints: [], feather: 0.20, isInverted: false)
         }
@@ -273,7 +286,7 @@ struct CustomMaskRegion: Codable, Equatable, Hashable, Sendable {
 }
 
 /// Interactive canvas tool mode (normal viewing, non-destructive crop, custom shape mask, NB3 depth layers, or NB3 object layers).
-enum CanvasToolMode: Equatable, Sendable {
+public enum CanvasToolMode: Equatable, Sendable {
     case none
     case crop
     case mask
@@ -282,22 +295,29 @@ enum CanvasToolMode: Equatable, Sendable {
 }
 
 /// A detected semantic object layer extracted once from Nano Banana 3 segmentation.
-struct DetectedObjectLayer: Identifiable, Codable, Equatable, Hashable, Sendable {
-    let id: String          // e.g. "object:trench_coat"
-    let label: String       // e.g. "Trench Coat"
-    let hexColor: String    // Palette swatch hex, e.g. "#00FF00"
-    let coverageFraction: Double
+public struct DetectedObjectLayer: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String          // e.g. "object:trench_coat"
+    public let label: String       // e.g. "Trench Coat"
+    public let hexColor: String    // Palette swatch hex, e.g. "#00FF00"
+    public let coverageFraction: Double
+
+    public init(id: String, label: String, hexColor: String, coverageFraction: Double) {
+        self.id = id
+        self.label = label
+        self.hexColor = hexColor
+        self.coverageFraction = coverageFraction
+    }
 }
 
 /// Per-step or active reference to a cached Nano Banana 3 object mask.
-struct ObjectLayerMask: Codable, Equatable, Hashable, Sendable {
-    let objectID: String
-    let label: String
-    let hexColor: String
-    var feather: Double
-    var isInverted: Bool
+public struct ObjectLayerMask: Codable, Equatable, Hashable, Sendable {
+    public let objectID: String
+    public let label: String
+    public let hexColor: String
+    public var feather: Double
+    public var isInverted: Bool
 
-    init(
+    public init(
         objectID: String,
         label: String,
         hexColor: String = "#4F84E8",
@@ -311,7 +331,7 @@ struct ObjectLayerMask: Codable, Equatable, Hashable, Sendable {
         self.isInverted = isInverted
     }
 
-    init(layer: DetectedObjectLayer, feather: Double = 0.08, isInverted: Bool = false) {
+    public init(layer: DetectedObjectLayer, feather: Double = 0.08, isInverted: Bool = false) {
         self.init(
             objectID: layer.id,
             label: layer.label,
@@ -321,31 +341,31 @@ struct ObjectLayerMask: Codable, Equatable, Hashable, Sendable {
         )
     }
 
-    var isValid: Bool {
+    public var isValid: Bool {
         !objectID.isEmpty && !label.isEmpty
     }
 
-    var badgeLabel: String {
+    public var badgeLabel: String {
         let upper = label.uppercased()
         return isInverted ? "OUTSIDE \(upper)" : upper
     }
 
-    var displayLabel: String {
+    public var displayLabel: String {
         isInverted ? "Outside \(label)" : label
     }
 }
 
 /// Quick preset bands for slicing a Nano Banana 3 depth map (`0.0` = near foreground ... `1.0` = far background).
-enum DepthLayerPreset: String, CaseIterable, Identifiable, Codable, Equatable, Hashable, Sendable {
+public enum DepthLayerPreset: String, CaseIterable, Identifiable, Codable, Equatable, Hashable, Sendable {
     case near = "Near"
     case mid = "Mid"
     case far = "Far"
     case custom = "Custom"
 
-    var id: String { rawValue }
-    var displayName: String { rawValue }
+    public var id: String { rawValue }
+    public var displayName: String { rawValue }
 
-    var defaultRange: (min: Double, max: Double, feather: Double) {
+    public var defaultRange: (min: Double, max: Double, feather: Double) {
         switch self {
         case .near:   return (0.00, 0.34, 0.08)
         case .mid:    return (0.30, 0.68, 0.10)
@@ -356,13 +376,13 @@ enum DepthLayerPreset: String, CaseIterable, Identifiable, Codable, Equatable, H
 }
 
 /// Parametric depth-band mask driven by a cached Nano Banana 3 depth map (`0.0` = closest near ... `1.0` = farthest sky).
-struct DepthRangeMask: Codable, Equatable, Hashable, Sendable {
-    var minDepth: Double
-    var maxDepth: Double
-    var feather: Double
-    var isInverted: Bool
+public struct DepthRangeMask: Codable, Equatable, Hashable, Sendable {
+    public var minDepth: Double
+    public var maxDepth: Double
+    public var feather: Double
+    public var isInverted: Bool
 
-    init(
+    public init(
         minDepth: Double = 0.0,
         maxDepth: Double = 0.34,
         feather: Double = 0.08,
@@ -376,27 +396,27 @@ struct DepthRangeMask: Codable, Equatable, Hashable, Sendable {
         self.isInverted = isInverted
     }
 
-    static let near = DepthRangeMask(minDepth: 0.00, maxDepth: 0.34, feather: 0.08, isInverted: false)
-    static let mid  = DepthRangeMask(minDepth: 0.30, maxDepth: 0.68, feather: 0.10, isInverted: false)
-    static let far  = DepthRangeMask(minDepth: 0.64, maxDepth: 1.00, feather: 0.10, isInverted: false)
+    public static let near = DepthRangeMask(minDepth: 0.00, maxDepth: 0.34, feather: 0.08, isInverted: false)
+    public static let mid  = DepthRangeMask(minDepth: 0.30, maxDepth: 0.68, feather: 0.10, isInverted: false)
+    public static let far  = DepthRangeMask(minDepth: 0.64, maxDepth: 1.00, feather: 0.10, isInverted: false)
 
-    static func forPreset(_ preset: DepthLayerPreset) -> DepthRangeMask {
+    public static func forPreset(_ preset: DepthLayerPreset) -> DepthRangeMask {
         let spec = preset.defaultRange
         return DepthRangeMask(minDepth: spec.min, maxDepth: spec.max, feather: spec.feather, isInverted: false)
     }
 
-    static func centered(at depth: Double, width: Double = 0.28, feather: Double = 0.08) -> DepthRangeMask {
+    public static func centered(at depth: Double, width: Double = 0.28, feather: Double = 0.08) -> DepthRangeMask {
         let half = max(0.06, width * 0.5)
         let lo = max(0.0, depth - half)
         let hi = min(1.0, depth + half)
         return DepthRangeMask(minDepth: lo, maxDepth: max(hi, min(1.0, lo + 0.08)), feather: feather, isInverted: false)
     }
 
-    var isValid: Bool {
+    public var isValid: Bool {
         (maxDepth - minDepth) >= 0.02
     }
 
-    var matchedPreset: DepthLayerPreset {
+    public var matchedPreset: DepthLayerPreset {
         if !isInverted {
             if abs(minDepth - 0.00) < 0.03 && abs(maxDepth - 0.34) < 0.04 { return .near }
             if abs(minDepth - 0.30) < 0.04 && abs(maxDepth - 0.68) < 0.04 { return .mid }
@@ -405,7 +425,7 @@ struct DepthRangeMask: Codable, Equatable, Hashable, Sendable {
         return .custom
     }
 
-    var badgeLabel: String {
+    public var badgeLabel: String {
         let prefix = isInverted ? "OUTSIDE " : ""
         switch matchedPreset {
         case .near: return "\(prefix)DEPTH:NEAR"
@@ -418,7 +438,7 @@ struct DepthRangeMask: Codable, Equatable, Hashable, Sendable {
         }
     }
 
-    var shortPresetLabel: String {
+    public var shortPresetLabel: String {
         switch matchedPreset {
         case .near: return isInverted ? "Outside Near" : "Near Layer"
         case .mid:  return isInverted ? "Outside Mid" : "Mid Layer"
@@ -432,15 +452,15 @@ struct DepthRangeMask: Codable, Equatable, Hashable, Sendable {
 }
 
 /// A single Core Image filter dictionary decoded from the fine-tuned Gemma 4 JSON response.
-struct FilterStep: Identifiable, Codable, Equatable, Sendable {
-    let id: UUID
-    let filterName: String
-    var target: String // "full", "subject", "background", "face", "top", "region", "depth:*", "object:*", or GPU mask target
-    var parameters: [String: ScalarValue]
-    var isEnabled: Bool
-    var customMask: CustomMaskRegion?
-    var depthMask: DepthRangeMask?
-    var objectMask: ObjectLayerMask?
+public struct FilterStep: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public let filterName: String
+    public var target: String // "full", "subject", "background", "face", "top", "region", "depth:*", "object:*", or GPU mask target
+    public var parameters: [String: ScalarValue]
+    public var isEnabled: Bool
+    public var customMask: CustomMaskRegion?
+    public var depthMask: DepthRangeMask?
+    public var objectMask: ObjectLayerMask?
 
     enum CodingKeys: String, CodingKey {
         case filterName
@@ -452,7 +472,7 @@ struct FilterStep: Identifiable, Codable, Equatable, Sendable {
         case objectMask
     }
 
-    init(
+    public init(
         id: UUID = UUID(),
         filterName: String,
         target: String = "full",
@@ -472,7 +492,7 @@ struct FilterStep: Identifiable, Codable, Equatable, Sendable {
         self.objectMask = objectMask
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.id = UUID()
         self.filterName = try container.decode(String.self, forKey: .filterName)
@@ -485,7 +505,7 @@ struct FilterStep: Identifiable, Codable, Equatable, Sendable {
     }
 
     /// Returns a copy with a fresh `UUID` (used when instantiating steps from a saved look recipe).
-    func clonedWithNewID() -> FilterStep {
+    public func clonedWithNewID() -> FilterStep {
         FilterStep(
             id: UUID(),
             filterName: filterName,
@@ -499,7 +519,7 @@ struct FilterStep: Identifiable, Codable, Equatable, Sendable {
     }
 
     /// Splits an optional leading `"!"` negative-mask prefix from a canonical target string.
-    static func unwrapInvertedTarget(_ rawTarget: String) -> (baseTarget: String, isInverted: Bool) {
+    public static func unwrapInvertedTarget(_ rawTarget: String) -> (baseTarget: String, isInverted: Bool) {
         if rawTarget.hasPrefix("!") {
             return (String(rawTarget.dropFirst()), true)
         }
@@ -507,7 +527,7 @@ struct FilterStep: Identifiable, Codable, Equatable, Sendable {
     }
 
     /// Returns the inverted counterpart of a target scope (`subject` ↔ `background`, `x` ↔ `!x`, `full` unchanged).
-    static func toggledInvertedTarget(_ rawTarget: String) -> String {
+    public static func toggledInvertedTarget(_ rawTarget: String) -> String {
         switch rawTarget {
         case "full":
             return "full"
@@ -524,12 +544,12 @@ struct FilterStep: Identifiable, Codable, Equatable, Sendable {
     }
 
     /// Whether this step targets a maskable region that can be inverted.
-    var canInvertMask: Bool {
+    public var canInvertMask: Bool {
         objectMask != nil || depthMask != nil || customMask != nil || target != "full"
     }
 
     /// Whether this step's mask is currently acting as a negative (outside) mask.
-    var isMaskInverted: Bool {
+    public var isMaskInverted: Bool {
         if let om = objectMask { return om.isInverted }
         if let dm = depthMask { return dm.isInverted }
         if let cm = customMask { return cm.isInverted }
@@ -538,18 +558,32 @@ struct FilterStep: Identifiable, Codable, Equatable, Sendable {
 }
 
 /// Live download telemetry for first-run Gemma 4 E4B model acquisition.
-struct ModelDownloadProgress: Equatable, Sendable {
-    let fraction: Double
-    let completedBytes: Int64?
-    let totalBytes: Int64?
-    let bytesPerSecond: Double?
-    let estimatedSecondsRemaining: Double?
+public struct ModelDownloadProgress: Equatable, Sendable {
+    public let fraction: Double
+    public let completedBytes: Int64?
+    public let totalBytes: Int64?
+    public let bytesPerSecond: Double?
+    public let estimatedSecondsRemaining: Double?
 
-    var percentInt: Int {
+    public init(
+        fraction: Double,
+        completedBytes: Int64?,
+        totalBytes: Int64?,
+        bytesPerSecond: Double?,
+        estimatedSecondsRemaining: Double?
+    ) {
+        self.fraction = fraction
+        self.completedBytes = completedBytes
+        self.totalBytes = totalBytes
+        self.bytesPerSecond = bytesPerSecond
+        self.estimatedSecondsRemaining = estimatedSecondsRemaining
+    }
+
+    public var percentInt: Int {
         Int((max(0.0, min(1.0, fraction)) * 100.0).rounded())
     }
 
-    var formattedBytes: String {
+    public var formattedBytes: String {
         let fmt = ByteCountFormatter()
         fmt.countStyle = .file
         fmt.allowedUnits = [.useGB, .useMB]
@@ -561,7 +595,7 @@ struct ModelDownloadProgress: Equatable, Sendable {
         return "\(fmt.string(fromByteCount: estDone)) / ~5.1 GB"
     }
 
-    var formattedSpeedAndETA: String? {
+    public var formattedSpeedAndETA: String? {
         var parts: [String] = []
         if let bps = bytesPerSecond, bps > 100_000 {
             let mbps = bps / 1_000_000.0
@@ -582,7 +616,7 @@ struct ModelDownloadProgress: Equatable, Sendable {
 }
 
 /// Lifecycle state for the on-device MLX Metal model & LoRA adapter.
-enum ModelLoadState: Equatable, Sendable {
+public enum ModelLoadState: Equatable, Sendable {
     case idle
     case paused(reason: String, isLowDisk: Bool, availableBytes: Int64?)
     case downloading(ModelDownloadProgress)
@@ -590,12 +624,12 @@ enum ModelLoadState: Equatable, Sendable {
     case ready(source: String)
     case failed(String)
 
-    var isReady: Bool {
+    public var isReady: Bool {
         if case .ready = self { return true }
         return false
     }
 
-    var isDownloadingOrLoading: Bool {
+    public var isDownloadingOrLoading: Bool {
         switch self {
         case .downloading, .loading: return true
         default: return false
@@ -604,16 +638,16 @@ enum ModelLoadState: Equatable, Sendable {
 }
 
 /// Controls how user prompts are routed between local Core Image filters and cloud Gemini Nano Banana image editing.
-enum EditRoutingMode: String, CaseIterable, Identifiable, Codable, Sendable {
+public enum EditRoutingMode: String, CaseIterable, Identifiable, Codable, Sendable {
     case auto = "Auto"
     case filtersOnly = "Filters"
     case aiEdit = "AI Edit"
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var shortLabel: String { rawValue }
+    public var shortLabel: String { rawValue }
 
-    var helpText: String {
+    public var helpText: String {
         switch self {
         case .auto:
             return "Auto Route: Uses local Core Image filters for lighting/color/blur, and Gemini Nano Banana only when pixel synthesis/removal is needed."
@@ -626,18 +660,18 @@ enum EditRoutingMode: String, CaseIterable, Identifiable, Codable, Sendable {
 }
 
 /// Supported Gemini Nano Banana generative image-editing model (BYOK REST API).
-enum GeminiImageModel: String, CaseIterable, Identifiable, Codable, Sendable {
+public enum GeminiImageModel: String, CaseIterable, Identifiable, Codable, Sendable {
     case nanoBanana3 = "gemini-nano-banana-3"
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var displayName: String {
+    public var displayName: String {
         switch self {
         case .nanoBanana3: return "Nano Banana 3 (gemini-nano-banana-3)"
         }
     }
 
-    var shortBadge: String {
+    public var shortBadge: String {
         switch self {
         case .nanoBanana3: return "Nano Banana 3"
         }
@@ -646,15 +680,15 @@ enum GeminiImageModel: String, CaseIterable, Identifiable, Codable, Sendable {
 
 /// Metadata for a cloud generative image edit checkpoint inside a `PromptTurn`.
 /// The rendered `CIImage` raster is stored in-memory by `turn.id` so `PromptTurn` stays lightweight & `Sendable`.
-struct GenerativeEditInfo: Codable, Equatable, Sendable {
-    let editPrompt: String
-    let modelName: String
-    let outputWidth: Int
-    let outputHeight: Int
-    let responseText: String?
-    var isEnabled: Bool
-    var customMask: CustomMaskRegion?
-    var enforceMaskBlend: Bool
+public struct GenerativeEditInfo: Codable, Equatable, Sendable {
+    public let editPrompt: String
+    public let modelName: String
+    public let outputWidth: Int
+    public let outputHeight: Int
+    public let responseText: String?
+    public var isEnabled: Bool
+    public var customMask: CustomMaskRegion?
+    public var enforceMaskBlend: Bool
 
     enum CodingKeys: String, CodingKey {
         case editPrompt
@@ -667,7 +701,7 @@ struct GenerativeEditInfo: Codable, Equatable, Sendable {
         case enforceMaskBlend
     }
 
-    init(
+    public init(
         editPrompt: String,
         modelName: String,
         outputWidth: Int,
@@ -687,7 +721,7 @@ struct GenerativeEditInfo: Codable, Equatable, Sendable {
         self.enforceMaskBlend = enforceMaskBlend
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         editPrompt = try container.decode(String.self, forKey: .editPrompt)
         modelName = try container.decode(String.self, forKey: .modelName)
@@ -699,20 +733,20 @@ struct GenerativeEditInfo: Codable, Equatable, Sendable {
         enforceMaskBlend = try container.decodeIfPresent(Bool.self, forKey: .enforceMaskBlend) ?? true
     }
 
-    var resolutionBadge: String {
+    public var resolutionBadge: String {
         "\(outputWidth)×\(outputHeight)"
     }
 }
 
 /// Route badge stored on a `PromptTurn` for transparent UI inspection.
-enum TurnRouteKind: String, Codable, Equatable, Sendable {
+public enum TurnRouteKind: String, Codable, Equatable, Sendable {
     case filters
     case generative
     case hybrid
     case savedLook
     case manual
 
-    var badgeTitle: String {
+    public var badgeTitle: String {
         switch self {
         case .filters: return "Core Image · Full Res"
         case .generative: return "Gemini AI Edit"
@@ -724,7 +758,7 @@ enum TurnRouteKind: String, Codable, Equatable, Sendable {
 }
 
 /// Bundled real sample photographs so first-time users can immediately test Vision, masks, Bokeh, and Gemini edits.
-enum BundledSamplePhoto: String, CaseIterable, Identifiable, Sendable {
+public enum BundledSamplePhoto: String, CaseIterable, Identifiable, Sendable {
     case portraitStreet = "portrait_street"
     case harborSunset = "harbor_sunset"
     case parkRetriever = "park_retriever"
@@ -732,9 +766,9 @@ enum BundledSamplePhoto: String, CaseIterable, Identifiable, Sendable {
     case hazyDesert = "hazy_desert"
     case leaningFacade = "leaning_facade"
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var displayName: String {
+    public var displayName: String {
         switch self {
         case .portraitStreet: return "Street Portrait"
         case .harborSunset: return "Harbor Sunset"
@@ -745,7 +779,7 @@ enum BundledSamplePhoto: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var subtitle: String {
+    public var subtitle: String {
         switch self {
         case .portraitStreet: return "Face, Subject & Background masks"
         case .harborSunset: return "Sky GND, Infrared & Color Grading"
@@ -756,18 +790,18 @@ enum BundledSamplePhoto: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var fileName: String { "\(rawValue).jpg" }
+    public var fileName: String { "\(rawValue).jpg" }
 }
 
 /// Supported image export formats with compression controls.
-enum ImageExportFormat: String, CaseIterable, Identifiable, Sendable {
+public enum ImageExportFormat: String, CaseIterable, Identifiable, Sendable {
     case jpeg = "JPEG"
     case heic = "HEIC"
     case png = "PNG"
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var fileExtension: String {
+    public var fileExtension: String {
         switch self {
         case .jpeg: return "jpg"
         case .heic: return "heic"
@@ -775,33 +809,33 @@ enum ImageExportFormat: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var supportsQuality: Bool {
+    public var supportsQuality: Bool {
         self != .png
     }
 }
 
 /// Represents one user prompt turn—either local Core Image filters, a Gemini generative edit, or a hybrid of both.
-struct PromptTurn: Identifiable, Equatable, Sendable {
-    let id: UUID
-    let userPrompt: String
-    let modelPrompt: String
-    let plannedTasks: [String]
-    let translatedIntent: String?
-    let rawJSON: String
-    var filterSteps: [FilterStep]
-    var generativeEdit: GenerativeEditInfo?
-    let routeKind: TurnRouteKind
-    let latencySec: Double?
-    let llmLatencySec: Double?
-    let visionLatencySec: Double?
-    let gpuLatencySec: Double?
-    let promptTokens: Int?
-    let completionTokens: Int?
-    let wasReset: Bool
-    let statusNote: String?
-    let timestamp: Date
+public struct PromptTurn: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let userPrompt: String
+    public let modelPrompt: String
+    public let plannedTasks: [String]
+    public let translatedIntent: String?
+    public let rawJSON: String
+    public var filterSteps: [FilterStep]
+    public var generativeEdit: GenerativeEditInfo?
+    public let routeKind: TurnRouteKind
+    public let latencySec: Double?
+    public let llmLatencySec: Double?
+    public let visionLatencySec: Double?
+    public let gpuLatencySec: Double?
+    public let promptTokens: Int?
+    public let completionTokens: Int?
+    public let wasReset: Bool
+    public let statusNote: String?
+    public let timestamp: Date
 
-    init(
+    public init(
         id: UUID = UUID(),
         userPrompt: String,
         modelPrompt: String? = nil,
@@ -841,27 +875,27 @@ struct PromptTurn: Identifiable, Equatable, Sendable {
         self.timestamp = timestamp
     }
 
-    var hasAnyWork: Bool {
+    public var hasAnyWork: Bool {
         generativeEdit != nil || !filterSteps.isEmpty
     }
 
-    var isAnyEnabled: Bool {
+    public var isAnyEnabled: Bool {
         (generativeEdit?.isEnabled ?? false) || filterSteps.contains(where: \.isEnabled)
     }
 
-    var isAllEnabled: Bool {
+    public var isAllEnabled: Bool {
         guard hasAnyWork else { return false }
         let genOK = generativeEdit?.isEnabled ?? true
         let stepsOK = filterSteps.allSatisfy(\.isEnabled)
         return genOK && stepsOK
     }
 
-    var totalTokens: Int? {
+    public var totalTokens: Int? {
         if let p = promptTokens, let c = completionTokens { return p + c }
         return completionTokens ?? promptTokens
     }
 
-    var shortExecutionBadge: String {
+    public var shortExecutionBadge: String {
         switch routeKind {
         case .filters: return "LOCAL · GEMMA 4"
         case .generative: return "CLOUD · GEMINI"
@@ -878,13 +912,13 @@ struct PromptTurn: Identifiable, Equatable, Sendable {
         return String(format: "%.1fs", sec)
     }
 
-    var formattedLatency: String? {
+    public var formattedLatency: String? {
         guard let latencySec else { return nil }
         return Self.formatDuration(latencySec)
     }
 
     /// Honest split latency attribution for engineering observability (e.g. `LLM 1.4s · GPU 18ms`).
-    var formattedLatencyBreakdown: String? {
+    public var formattedLatencyBreakdown: String? {
         var parts: [String] = []
         switch routeKind {
         case .generative, .hybrid:
@@ -926,22 +960,22 @@ struct PromptTurn: Identifiable, Equatable, Sendable {
 }
 
 /// Pending confirmation when Auto routing selects Gemini AI Edit and the user enabled cloud-edit confirmation.
-struct PendingCloudEdit: Identifiable, Equatable, Sendable {
-    let id: UUID
-    let displayPrompt: String
-    let modelPrompt: String
-    let plannedTasks: [String]
-    let generativePrompt: String
-    let followUpFilterSteps: [FilterStep]
-    let rawJSON: String
-    let translatedIntent: String?
-    let wasResetFirst: Bool
-    let customMask: CustomMaskRegion?
-    let llmLatencySec: Double?
-    let promptTokens: Int?
-    let completionTokens: Int?
+public struct PendingCloudEdit: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let displayPrompt: String
+    public let modelPrompt: String
+    public let plannedTasks: [String]
+    public let generativePrompt: String
+    public let followUpFilterSteps: [FilterStep]
+    public let rawJSON: String
+    public let translatedIntent: String?
+    public let wasResetFirst: Bool
+    public let customMask: CustomMaskRegion?
+    public let llmLatencySec: Double?
+    public let promptTokens: Int?
+    public let completionTokens: Int?
 
-    init(
+    public init(
         id: UUID = UUID(),
         displayPrompt: String,
         modelPrompt: String,
@@ -971,7 +1005,7 @@ struct PendingCloudEdit: Identifiable, Equatable, Sendable {
         self.completionTokens = completionTokens
     }
 
-    var isHybrid: Bool {
+    public var isHybrid: Bool {
         !followUpFilterSteps.isEmpty
     }
 }
@@ -979,11 +1013,11 @@ struct PendingCloudEdit: Identifiable, Equatable, Sendable {
 // MARK: - Saved Look Recipes (Cross-Platform Portable JSON)
 
 /// One ordered node inside a reusable saved look recipe.
-enum SavedLookNode: Identifiable, Codable, Equatable, Sendable {
+public enum SavedLookNode: Identifiable, Codable, Equatable, Sendable {
     case filters(id: UUID, steps: [FilterStep])
     case generativePrompt(id: UUID, prompt: String)
 
-    var id: UUID {
+    public var id: UUID {
         switch self {
         case .filters(let id, _): return id
         case .generativePrompt(let id, _): return id
@@ -997,7 +1031,7 @@ enum SavedLookNode: Identifiable, Codable, Equatable, Sendable {
         case prompt
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let type = try container.decode(String.self, forKey: .type)
         let id = (try? container.decode(UUID.self, forKey: .id)) ?? UUID()
@@ -1011,7 +1045,7 @@ enum SavedLookNode: Identifiable, Codable, Equatable, Sendable {
         }
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
         case .filters(let id, let steps):
@@ -1027,15 +1061,15 @@ enum SavedLookNode: Identifiable, Codable, Equatable, Sendable {
 }
 
 /// A reusable user-saved filter or hybrid AI+filter recipe persisted as portable JSON.
-struct SavedLookRecipe: Identifiable, Codable, Equatable, Sendable {
-    let id: UUID
-    var name: String
-    var notes: String
-    var nodes: [SavedLookNode]
-    let createdAt: Date
-    var schemaVersion: Int
+public struct SavedLookRecipe: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public var name: String
+    public var notes: String
+    public var nodes: [SavedLookNode]
+    public let createdAt: Date
+    public var schemaVersion: Int
 
-    init(
+    public init(
         id: UUID = UUID(),
         name: String,
         notes: String = "",
@@ -1051,28 +1085,28 @@ struct SavedLookRecipe: Identifiable, Codable, Equatable, Sendable {
         self.schemaVersion = schemaVersion
     }
 
-    var includesGenerativeEdit: Bool {
+    public var includesGenerativeEdit: Bool {
         nodes.contains {
             if case .generativePrompt = $0 { return true }
             return false
         }
     }
 
-    var totalFilterCount: Int {
+    public var totalFilterCount: Int {
         nodes.reduce(0) { acc, node in
             if case .filters(_, let steps) = node { return acc + steps.count }
             return acc
         }
     }
 
-    var generativePromptCount: Int {
+    public var generativePromptCount: Int {
         nodes.reduce(0) { acc, node in
             if case .generativePrompt = node { return acc + 1 }
             return acc
         }
     }
 
-    var allFilterStepsCloned: [FilterStep] {
+    public var allFilterStepsCloned: [FilterStep] {
         nodes.flatMap { node -> [FilterStep] in
             if case .filters(_, let steps) = node {
                 return steps.map { $0.clonedWithNewID() }
@@ -1081,7 +1115,7 @@ struct SavedLookRecipe: Identifiable, Codable, Equatable, Sendable {
         }
     }
 
-    var summaryText: String {
+    public var summaryText: String {
         var parts: [String] = []
         if generativePromptCount > 0 {
             parts.append("\(generativePromptCount) AI edit\(generativePromptCount == 1 ? "" : "s")")

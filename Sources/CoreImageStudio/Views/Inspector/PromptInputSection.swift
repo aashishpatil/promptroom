@@ -1,4 +1,5 @@
 import SwiftUI
+import PromptRoomCore
 
 // MARK: - Streamlined Prompt Composer (Single Clean Footer Row, Zero Presets Bloat, Zero Fake Route Predictor)
 

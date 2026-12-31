@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import PromptRoomCore
 
 // MARK: - Dark Studio Photo Canvas (Square 90° Frame, Zoom/Pan, Original | Split | Rubylith Mask Overlay, Crop & Custom Masks)
 

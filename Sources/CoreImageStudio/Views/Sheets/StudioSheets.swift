@@ -1,4 +1,5 @@
 import SwiftUI
+import PromptRoomCore
 
 // MARK: - Pro Multi-Format Export Sheet (JPEG / HEIC / PNG + Quality + Copy Image)
 

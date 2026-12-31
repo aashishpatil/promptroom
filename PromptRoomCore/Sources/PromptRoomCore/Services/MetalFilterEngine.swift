@@ -4,10 +4,10 @@ import Foundation
 /// Pure-GPU Metal & 3D LUT Studio Engine (Zero Apple ML).
 /// Provides 5 pro-grade non-destructive studio filters (`HSLAdjust`, `SplitTone`, `FilmGrain`, `Dehaze`, `ApplyLUT`)
 /// and pure-GPU parametric masks (`highlights`, `shadows`, `color:<band>`) rendered natively inside Core Image's Metal graph.
-final class MetalFilterEngine: @unchecked Sendable {
-    static let shared = MetalFilterEngine()
+public final class MetalFilterEngine: @unchecked Sendable {
+    public static let shared = MetalFilterEngine()
 
-    static let customFilterNames: [String] = [
+    public static let customFilterNames: [String] = [
         "HSLAdjust",
         "SplitTone",
         "FilmGrain",
@@ -19,22 +19,22 @@ final class MetalFilterEngine: @unchecked Sendable {
         "DepthBokeh"
     ]
 
-    static let customFilterSet: Set<String> = Set(customFilterNames)
+    public static let customFilterSet: Set<String> = Set(customFilterNames)
 
-    static let hslChannels: [String] = [
+    public static let hslChannels: [String] = [
         "reds", "oranges", "yellows", "greens", "cyans", "blues", "purples", "magentas"
     ]
 
-    static let lutNames: [String] = [
+    public static let lutNames: [String] = [
         "CinemaPrint", "EmeraldPrint", "Tungsten800", "WarmPortrait400", "SilverMono400", "TealOrangePro"
     ]
 
-    static let gpuMaskTargets: [String] = [
+    public static let gpuMaskTargets: [String] = [
         "highlights", "shadows",
         "color:red", "color:orange", "color:yellow", "color:green", "color:cyan", "color:blue", "color:purple"
     ]
 
-    static let gpuMaskTargetSet: Set<String> = Set(gpuMaskTargets)
+    public static let gpuMaskTargetSet: Set<String> = Set(gpuMaskTargets)
 
     // Precompiled Metal Core Image color kernels
     private let hslKernel: CIColorKernel?
@@ -58,8 +58,8 @@ final class MetalFilterEngine: @unchecked Sendable {
     private let lutDimension: Int = 32
     private let srgbColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
-    private init() {
-        let libData = Self.loadMetalLibraryData()
+    public init(metalLibraryURL: URL? = nil) {
+        let libData = Self.loadMetalLibraryData(overrideURL: metalLibraryURL)
         if let libData {
             self.hslKernel = try? CIColorKernel(functionName: "hslAdjust", fromMetalLibraryData: libData)
             self.splitToneKernel = try? CIColorKernel(functionName: "splitTone", fromMetalLibraryData: libData)
@@ -101,34 +101,25 @@ final class MetalFilterEngine: @unchecked Sendable {
         self.lutDataByName = luts
     }
 
-    private static func loadMetalLibraryData() -> Data? {
-        var candidates: [URL] = []
-        if let bundled = Bundle.main.url(forResource: "PromptRoomKernels", withExtension: "metallib") {
-            candidates.append(bundled)
-        }
-        if let devRoot = ProcessInfo.processInfo.environment["PROMPTROOM_DEV_ROOT"], !devRoot.isEmpty {
-            candidates.append(URL(fileURLWithPath: "\(devRoot)/Resources/PromptRoomKernels.metallib"))
-            candidates.append(URL(fileURLWithPath: "\(devRoot)/macApp/Resources/PromptRoomKernels.metallib"))
-        }
-        for url in candidates {
-            if let data = try? Data(contentsOf: url), !data.isEmpty {
-                return data
-            }
+    private static func loadMetalLibraryData(overrideURL: URL? = nil) -> Data? {
+        if let url = PromptRoomCoreResources.metalLibraryURL(overrideURL: overrideURL),
+           let data = try? Data(contentsOf: url), !data.isEmpty {
+            return data
         }
         return nil
     }
 
     // MARK: - Catalog & Metadata
 
-    func isCustomFilter(_ name: String) -> Bool {
+    public func isCustomFilter(_ name: String) -> Bool {
         Self.customFilterSet.contains(name)
     }
 
-    func isGPUMaskTarget(_ target: String) -> Bool {
+    public func isGPUMaskTarget(_ target: String) -> Bool {
         Self.gpuMaskTargetSet.contains(target)
     }
 
-    func catalogItems() -> [CoreImageProcessor.CatalogFilterItem] {
+    public func catalogItems() -> [CoreImageProcessor.CatalogFilterItem] {
         [
             CoreImageProcessor.CatalogFilterItem(
                 id: "HSLAdjust",
@@ -196,7 +187,7 @@ final class MetalFilterEngine: @unchecked Sendable {
         ]
     }
 
-    func defaultParameters(for filterName: String) -> [String: ScalarValue] {
+    public func defaultParameters(for filterName: String) -> [String: ScalarValue] {
         switch filterName {
         case "HSLAdjust":
             return [
@@ -263,7 +254,7 @@ final class MetalFilterEngine: @unchecked Sendable {
         }
     }
 
-    func validParameterKeys(for filterName: String) -> [String] {
+    public func validParameterKeys(for filterName: String) -> [String] {
         switch filterName {
         case "HSLAdjust":
             return ["channel", "hue", "luminance", "opacity", "saturation"]
@@ -288,7 +279,7 @@ final class MetalFilterEngine: @unchecked Sendable {
         }
     }
 
-    func parameterInfo(for filterName: String, parameterKey: String) -> CoreImageProcessor.ParameterInfo {
+    public func parameterInfo(for filterName: String, parameterKey: String) -> CoreImageProcessor.ParameterInfo {
         let key = parameterKey.lowercased()
         if key == "opacity" {
             return .init(displayName: "Opacity", sliderMin: 0.0, sliderMax: 1.0, defaultValue: 1.0)
@@ -402,7 +393,7 @@ final class MetalFilterEngine: @unchecked Sendable {
         return .init(displayName: parameterKey, sliderMin: 0.0, sliderMax: 1.0, defaultValue: 0.0)
     }
 
-    func validateStepSchema(_ step: FilterStep) -> (cleanedStep: FilterStep, schemaErrors: [String]) {
+    public func validateStepSchema(_ step: FilterStep) -> (cleanedStep: FilterStep, schemaErrors: [String]) {
         let allowed = Set(validParameterKeys(for: step.filterName))
         var cleaned: [String: ScalarValue] = [:]
         var errors: [String] = []
@@ -486,7 +477,7 @@ final class MetalFilterEngine: @unchecked Sendable {
 
     // MARK: - GPU Filter Execution
 
-    func apply(
+    public func apply(
         filterName: String,
         parameters: [String: ScalarValue],
         to image: CIImage,
@@ -755,7 +746,7 @@ final class MetalFilterEngine: @unchecked Sendable {
 
     // MARK: - Pure-GPU Parametric Masks (Zero Apple ML)
 
-    func generateGPUMask(for target: String, image: CIImage, extent: CGRect) -> CIImage? {
+    public func generateGPUMask(for target: String, image: CIImage, extent: CGRect) -> CIImage? {
         if target == "highlights", let kernel = lumaMaskKernel {
             return kernel.apply(extent: extent, arguments: [image, Float(1.0)])?.cropped(to: extent)
         }
@@ -782,7 +773,7 @@ final class MetalFilterEngine: @unchecked Sendable {
     // MARK: - Nano Banana 3 Depth Map Normalization, Edge Snapping & Layer Masks
 
     /// Aligns any perception map cleanly onto `extent` (handling proxy vs. full-resolution renders).
-    func alignImage(_ source: CIImage, to extent: CGRect) -> CIImage {
+    public func alignImage(_ source: CIImage, to extent: CGRect) -> CIImage {
         let srcExt = source.extent
         guard !srcExt.isEmpty, !extent.isEmpty else { return source }
         if abs(srcExt.origin.x - extent.origin.x) < 0.5,
@@ -802,7 +793,7 @@ final class MetalFilterEngine: @unchecked Sendable {
 
     /// Normalizes a raw Nano Banana 3 depth PNG (`0.0 = near ... 1.0 = far`) and runs Apple's
     /// `CIGuidedFilter` against the full-res original photo so depth boundaries snap sharply to real edges.
-    func normalizeAndRefineDepthMap(
+    public func normalizeAndRefineDepthMap(
         _ rawDepth: CIImage,
         guideImage: CIImage,
         extent: CGRect,
@@ -840,7 +831,7 @@ final class MetalFilterEngine: @unchecked Sendable {
     }
 
     /// Slices a normalized depth map (`0.0 = near ... 1.0 = far`) into a smooth band mask at 60fps on Metal.
-    func generateDepthRangeMask(
+    public func generateDepthRangeMask(
         depthMap: CIImage,
         range: DepthRangeMask,
         extent: CGRect
@@ -866,7 +857,7 @@ final class MetalFilterEngine: @unchecked Sendable {
     }
 
     /// Renders a cinema darkroom depth heatmap preview (warm gold near -> teal mid -> deep indigo far).
-    func renderDepthHeatmap(depthMap: CIImage, extent: CGRect) -> CIImage? {
+    public func renderDepthHeatmap(depthMap: CIImage, extent: CGRect) -> CIImage? {
         guard let kernel = depthHeatmapPreviewKernel else { return nil }
         let aligned = alignImage(depthMap, to: extent)
         return kernel.apply(extent: extent, arguments: [aligned])?.cropped(to: extent)
@@ -877,7 +868,7 @@ final class MetalFilterEngine: @unchecked Sendable {
     /// Extracts an object mask from a flat-color NB3 segmentation map (if `targetRGB != nil`) or
     /// a white-on-black referring segmentation PNG (if `targetRGB == nil`), then snaps boundaries
     /// cleanly to full-resolution photo edges via finite-extent `CIGuidedFilter`.
-    func extractAndRefineObjectMask(
+    public func extractAndRefineObjectMask(
         from rawSegImage: CIImage,
         targetRGB: (r: Float, g: Float, b: Float)?,
         guideImage: CIImage,

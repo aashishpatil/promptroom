@@ -17,3 +17,8 @@ Resources/CoreImageAdapter/adapters.safetensors.sha256
 # macOS clutter
 .DS_Store
 *.log
+
+# PromptRoomCore SwiftPM & optional compiled shader caches
+PromptRoomCore/.build/
+PromptRoomCore/.swiftpm/
+PromptRoomCore/CompiledShaders/

@@ -1,6 +1,7 @@
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
+import PromptRoomCore
 
 enum LeftDrawerTab: String, CaseIterable, Identifiable {
     case layers = "Scene Layers"

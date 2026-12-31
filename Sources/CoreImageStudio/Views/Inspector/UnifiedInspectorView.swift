@@ -1,4 +1,5 @@
 import SwiftUI
+import PromptRoomCore
 
 // MARK: - Right Inspector (Edit Pipeline & Streamlined Prompt Composer ONLY)
 

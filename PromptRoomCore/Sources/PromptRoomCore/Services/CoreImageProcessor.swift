@@ -1,20 +1,37 @@
-import AppKit
+import CoreGraphics
 import CoreImage
+import Foundation
 import Vision
 
 /// Dedicated serial `actor` for Core Image filter application, Vision segmentation masking,
-/// and GPU-to-`NSImage` rendering off the main thread with cooperative cancellation and per-image mask caching.
-actor CoreImageProcessor {
-    static let shared = CoreImageProcessor()
-    static let validFilterNames: Set<String> = Set(CIFilter.filterNames(inCategory: nil))
+/// and GPU-to-`CGImage` rendering off the main thread with cooperative cancellation and per-image mask caching.
+public actor CoreImageProcessor {
+    public static let shared = CoreImageProcessor()
+    public static let validFilterNames: Set<String> = Set(CIFilter.filterNames(inCategory: nil))
 
-    struct RenderResult: @unchecked Sendable {
-        let image: CIImage
-        let nsImage: NSImage?
-        let appliedNames: [String]
-        let skippedNames: [String]
-        let visionLatencySec: Double
-        let gpuLatencySec: Double
+    public struct RenderResult: @unchecked Sendable {
+        public let image: CIImage
+        public let cgImage: CGImage?
+        public let appliedNames: [String]
+        public let skippedNames: [String]
+        public let visionLatencySec: Double
+        public let gpuLatencySec: Double
+
+        public init(
+            image: CIImage,
+            cgImage: CGImage?,
+            appliedNames: [String],
+            skippedNames: [String],
+            visionLatencySec: Double,
+            gpuLatencySec: Double
+        ) {
+            self.image = image
+            self.cgImage = cgImage
+            self.appliedNames = appliedNames
+            self.skippedNames = skippedNames
+            self.visionLatencySec = visionLatencySec
+            self.gpuLatencySec = gpuLatencySec
+        }
     }
 
     private let context: CIContext
@@ -47,7 +64,7 @@ actor CoreImageProcessor {
     private var cachedObjectRegisteredCrop: NormalizedRect?
     private var cachedObjectMasks: [String: CIImage] = [:]
 
-    private init() {
+    public init() {
         self.context = CIContext(options: [
             .useSoftwareRenderer: false,
             .highQualityDownsample: true
@@ -63,7 +80,7 @@ actor CoreImageProcessor {
     }
 
     /// Clears cached Vision subject/face masks, NB3 depth maps, and NB3 object masks when the user loads a different base photo.
-    func invalidateMaskCache() {
+    public func invalidateMaskCache() {
         cachedMaskSourceID = nil
         cachedMaskCropRect = nil
         cachedSubjectMask = nil
@@ -79,7 +96,7 @@ actor CoreImageProcessor {
     /// Stores a Nano Banana 3 (or imported) raw depth map, normalizing to `0.0 = near ... 1.0 = far`,
     /// auto-stretching the active scene depth (`p2...p98 -> 0.0...1.0`), and snapping depth boundaries
     /// to full-resolution photo edges via `CIGuidedFilter`.
-    func setDepthMap(
+    public func setDepthMap(
         rawDepth: CIImage,
         guideImage: CIImage,
         sourceID: UUID,
@@ -153,7 +170,7 @@ actor CoreImageProcessor {
     }
 
     /// Flips the cached depth map polarity (`near <-> far`, i.e., `z' = 1 - z`) in place.
-    func flipDepthMapPolarity(sourceID: UUID) -> Bool {
+    public func flipDepthMapPolarity(sourceID: UUID) -> Bool {
         guard cachedDepthSourceID == sourceID,
               let current = cachedNormalizedDepthMap else {
             return false
@@ -177,11 +194,11 @@ actor CoreImageProcessor {
         return true
     }
 
-    func hasDepthMap(for sourceID: UUID) -> Bool {
+    public func hasDepthMap(for sourceID: UUID) -> Bool {
         cachedDepthSourceID == sourceID && cachedNormalizedDepthMap != nil
     }
 
-    func clearDepthMap() {
+    public func clearDepthMap() {
         cachedDepthSourceID = nil
         cachedDepthRegisteredCrop = nil
         cachedNormalizedDepthMap = nil
@@ -189,7 +206,7 @@ actor CoreImageProcessor {
 
     /// Extracts, edge-snaps (`CIGuidedFilter`), filters out empty ghost colors, and caches per-object masks
     /// from a 1-call Nano Banana 3 flat-color segmentation map.
-    func registerObjectLayers(
+    public func registerObjectLayers(
         rawSegImage: CIImage,
         entries: [ObjectSegmentationEntry],
         guideImage: CIImage,
@@ -255,7 +272,7 @@ actor CoreImageProcessor {
     }
 
     /// Extracts and caches a single referring-segmentation white-on-black object mask from NB3.
-    func registerSingleObjectMask(
+    public func registerSingleObjectMask(
         rawMaskImage: CIImage,
         id: String,
         label: String,
@@ -301,7 +318,7 @@ actor CoreImageProcessor {
         )
     }
 
-    func clearObjectMasks() {
+    public func clearObjectMasks() {
         cachedObjectSourceID = nil
         cachedObjectRegisteredCrop = nil
         cachedObjectMasks.removeAll()
@@ -386,7 +403,7 @@ actor CoreImageProcessor {
     }
 
     /// Samples the normalized depth (`0.0 = near ... 1.0 = far`) at a top-left normalized canvas point for click-to-focus.
-    func sampleNormalizedDepth(
+    public func sampleNormalizedDepth(
         at point: NormalizedPoint,
         sourceID: UUID,
         cropRect: NormalizedRect? = nil
@@ -698,7 +715,7 @@ actor CoreImageProcessor {
     private nonisolated static let schemaCache: FilterSchemaCache = FilterSchemaCache.build()
 
     /// Resolves a filter name to a valid CoreImage runtime filter or Phase A Metal/LUT studio filter.
-    nonisolated func resolveCanonicalFilterName(_ rawName: String) -> String? {
+    public nonisolated func resolveCanonicalFilterName(_ rawName: String) -> String? {
         if let cached = Self.schemaCache.resolveCanonical(rawName) {
             return cached
         }
@@ -712,18 +729,18 @@ actor CoreImageProcessor {
     }
 
     /// Checks if a filter name matches any valid runtime Core Image or custom Metal filter.
-    nonisolated func isValidFilterName(_ rawName: String) -> Bool {
+    public nonisolated func isValidFilterName(_ rawName: String) -> Bool {
         return resolveCanonicalFilterName(rawName) != nil
     }
 
-    struct ParameterInfo: Sendable {
-        let displayName: String
-        let sliderMin: Double
-        let sliderMax: Double
-        let defaultValue: Double
-        let stringOptions: [String]?
+    public struct ParameterInfo: Sendable {
+        public let displayName: String
+        public let sliderMin: Double
+        public let sliderMax: Double
+        public let defaultValue: Double
+        public let stringOptions: [String]?
 
-        init(
+        public init(
             displayName: String,
             sliderMin: Double,
             sliderMax: Double,
@@ -738,16 +755,30 @@ actor CoreImageProcessor {
         }
     }
 
-    struct CatalogFilterItem: Identifiable, Hashable, Sendable {
-        let id: String
-        let filterName: String
-        let displayName: String
-        let category: String
-        let abstract: String
+    public struct CatalogFilterItem: Identifiable, Hashable, Sendable {
+        public let id: String
+        public let filterName: String
+        public let displayName: String
+        public let category: String
+        public let abstract: String
+
+        public init(
+            id: String,
+            filterName: String,
+            displayName: String,
+            category: String,
+            abstract: String
+        ) {
+            self.id = id
+            self.filterName = filterName
+            self.displayName = displayName
+            self.category = category
+            self.abstract = abstract
+        }
     }
 
     /// Cached list of all verified visual single-image Core Image filters for the manual Pro Filter Picker.
-    nonisolated static let singleImageCatalog: [CatalogFilterItem] = {
+    public nonisolated static let singleImageCatalog: [CatalogFilterItem] = {
         let excluded: [String] = [
             "BlendMode", "Compositing", "Transition",
             "CIArea", "CIRowAverage", "CIColumnAverage",
@@ -774,24 +805,15 @@ actor CoreImageProcessor {
 
         // Load optional friendly abstracts from bundled unified_verified_catalog.json
         var abstractByName: [String: String] = [:]
-        var catalogURLs: [URL] = []
-        if let bundled = Bundle.main.url(forResource: "unified_verified_catalog", withExtension: "json") {
-            catalogURLs.append(bundled)
-        }
-        if let devRoot = ProcessInfo.processInfo.environment["PROMPTROOM_DEV_ROOT"], !devRoot.isEmpty {
-            catalogURLs.append(URL(fileURLWithPath: "\(devRoot)/Resources/unified_verified_catalog.json"))
-        }
-        for url in catalogURLs {
-            if let data = try? Data(contentsOf: url),
-               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let filters = root["filters"] as? [[String: Any]] {
-                for entry in filters {
-                    if let name = entry["filterName"] as? String,
-                       let abs = entry["abstract"] as? String, !abs.isEmpty {
-                        abstractByName[name] = abs
-                    }
+        if let url = PromptRoomCoreResources.unifiedCatalogURL(),
+           let data = try? Data(contentsOf: url),
+           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let filters = root["filters"] as? [[String: Any]] {
+            for entry in filters {
+                if let name = entry["filterName"] as? String,
+                   let abs = entry["abstract"] as? String, !abs.isEmpty {
+                    abstractByName[name] = abs
                 }
-                break
             }
         }
 
@@ -838,7 +860,7 @@ actor CoreImageProcessor {
 
     /// Builds a clean dictionary of controllable scalar/synthesized parameters initialized to their defaults
     /// so pro users manually adding a filter immediately get interactive sliders.
-    nonisolated func defaultManualParameters(forFilterNamed filterName: String) -> [String: ScalarValue] {
+    public nonisolated func defaultManualParameters(forFilterNamed filterName: String) -> [String: ScalarValue] {
         if let canonical = resolveCanonicalFilterName(filterName),
            MetalFilterEngine.shared.isCustomFilter(canonical) {
             return MetalFilterEngine.shared.defaultParameters(for: canonical)
@@ -903,7 +925,7 @@ actor CoreImageProcessor {
     }
 
     /// Retrieves metadata (display name, slider min/max, default value) for a filter parameter.
-    nonisolated func parameterInfo(forFilterNamed filterName: String, parameterKey: String) -> ParameterInfo {
+    public nonisolated func parameterInfo(forFilterNamed filterName: String, parameterKey: String) -> ParameterInfo {
         if let canonical = resolveCanonicalFilterName(filterName),
            MetalFilterEngine.shared.isCustomFilter(canonical) {
             return MetalFilterEngine.shared.parameterInfo(for: canonical, parameterKey: parameterKey)
@@ -997,7 +1019,7 @@ actor CoreImageProcessor {
 
     /// Returns all valid clean scalar/synthesized parameter keys accepted for a filter (plus universal `"opacity"`).
     /// Used by `SchemaTrieLogitProcessor` for filter-aware parameter-key constrained decoding.
-    nonisolated func validParameterKeys(forFilterNamed filterName: String) -> [String] {
+    public nonisolated func validParameterKeys(forFilterNamed filterName: String) -> [String] {
         if let canonical = resolveCanonicalFilterName(filterName),
            MetalFilterEngine.shared.isCustomFilter(canonical) {
             return MetalFilterEngine.shared.validParameterKeys(for: canonical)
@@ -1049,7 +1071,7 @@ actor CoreImageProcessor {
 
     /// Returns `true` when `value` equals the filter parameter's no-op identity default.
     /// Prevents multi-line fallback merging from clobbering an intentional edit with a default value.
-    nonisolated func isIdentityDefault(filterName: String, parameterKey: String, value: ScalarValue) -> Bool {
+    public nonisolated func isIdentityDefault(filterName: String, parameterKey: String, value: ScalarValue) -> Bool {
         guard case .number(let num) = value else { return false }
         let info = parameterInfo(forFilterNamed: filterName, parameterKey: parameterKey)
         let tolerance = max(abs(info.sliderMax - info.sliderMin) * 0.002, 1e-3)
@@ -1058,7 +1080,7 @@ actor CoreImageProcessor {
 
     /// Validates that every parameter key in `step.parameters` exists on the runtime `CIFilter` or custom Metal filter,
     /// clamps out-of-range numeric values into safe slider bounds, and reports schema errors.
-    nonisolated func validateStepSchema(_ step: FilterStep) -> (cleanedStep: FilterStep, schemaErrors: [String]) {
+    public nonisolated func validateStepSchema(_ step: FilterStep) -> (cleanedStep: FilterStep, schemaErrors: [String]) {
         guard let canonical = resolveCanonicalFilterName(step.filterName) else {
             return (step, ["Filter '\(step.filterName)' is not a valid Core Image filter."])
         }
@@ -1544,7 +1566,7 @@ actor CoreImageProcessor {
     }
 
     /// Generates a subject mask CIImage using Apple's Vision framework.
-    func generateSubjectMask(for ciImage: CIImage) -> CIImage? {
+    public func generateSubjectMask(for ciImage: CIImage) -> CIImage? {
         guard let res = try? generateVisionMasks(
             for: ciImage,
             targetExtent: ciImage.extent,
@@ -1560,7 +1582,7 @@ actor CoreImageProcessor {
 
     /// Generates a face mask CIImage for human and/or pet (dog/cat) faces using Apple's Vision framework.
     /// Intersects the feathered face ellipses with `subjectMask` when available so hair/fur/jawline boundaries are pixel-accurate.
-    func generateFaceMask(for ciImage: CIImage, subjectMask: CIImage?) -> CIImage? {
+    public func generateFaceMask(for ciImage: CIImage, subjectMask: CIImage?) -> CIImage? {
         guard let res = try? generateVisionMasks(
             for: ciImage,
             targetExtent: ciImage.extent,
@@ -1575,7 +1597,7 @@ actor CoreImageProcessor {
     }
 
     /// Crops a `CIImage` non-destructively using a normalized top-left `NormalizedRect` and translates origin to `(0, 0)`.
-    nonisolated func applyCrop(_ crop: NormalizedRect?, to ciImage: CIImage) -> CIImage {
+    public nonisolated func applyCrop(_ crop: NormalizedRect?, to ciImage: CIImage) -> CIImage {
         guard let crop, !crop.isFull else { return ciImage }
         let ext = ciImage.extent
         guard !ext.isEmpty, ext.width.isFinite, ext.height.isFinite else { return ciImage }
@@ -1590,7 +1612,7 @@ actor CoreImageProcessor {
     /// the active mask boundary (or inside when inverted). Combined with placing the clean photo last in the Gemini
     /// request and inward-feathered local Metal blending, this prevents Gemini from painting white cutouts OR leaving
     /// any outline artifacts in the final composite.
-    nonisolated func renderVisualMaskGuideImage(
+    public nonisolated func renderVisualMaskGuideImage(
         for region: CustomMaskRegion,
         over sourceImage: CIImage
     ) -> CIImage? {
@@ -1649,7 +1671,7 @@ actor CoreImageProcessor {
 
     /// Public helper for generating a grayscale `CIImage` mask (white = edit, black = keep) from a `CustomMaskRegion`.
     /// Pass `overrideFeather: 0.0` to produce a crisp binary mask, or `nil` to use `region.feather`.
-    nonisolated func renderCustomMaskImage(
+    public nonisolated func renderCustomMaskImage(
         for region: CustomMaskRegion,
         extent: CGRect,
         overrideFeather: Double? = nil
@@ -1664,7 +1686,7 @@ actor CoreImageProcessor {
     /// Scale-aligns a Gemini generative output onto `background.extent` and composites it locally on Metal
     /// using `CIBlendWithMask` with an inward-feathered mask so any residual edge artifacts stay outside
     /// the blend zone while preserving 100% original full-resolution pixels outside the selection.
-    nonisolated func compositeMaskedGenerativeImage(
+    public nonisolated func compositeMaskedGenerativeImage(
         generated: CIImage,
         over background: CIImage,
         region: CustomMaskRegion
@@ -1863,7 +1885,7 @@ actor CoreImageProcessor {
 
     /// Computes fast (<5 ms) luminance, shadow/highlight clipping, contrast, and color-cast telemetry
     /// from a downscaled 64x64 sRGB render so Gemma 4 Vision can calibrate numeric filter strengths accurately.
-    nonisolated func analyzePhotoTelemetry(for ciImage: CIImage) -> String? {
+    public nonisolated func analyzePhotoTelemetry(for ciImage: CIImage) -> String? {
         let extent = ciImage.extent
         guard !extent.isEmpty, extent.width.isFinite, extent.height.isFinite, extent.width > 0, extent.height > 0 else {
             return nil
@@ -1944,7 +1966,7 @@ actor CoreImageProcessor {
     /// Applies an array of `FilterStep` items sequentially on top of `inputImage` and renders
     /// the resulting `NSImage` on the actor's background executor, checking for Swift Task cancellation
     /// between steps and reusing cached Vision masks for `maskSourceID`.
-    func applyAndRender(
+    public func applyAndRender(
         steps: [FilterStep],
         to inputImage: CIImage,
         maskSourceID: UUID? = nil,
@@ -2239,7 +2261,7 @@ actor CoreImageProcessor {
         }
 
         try Task.checkCancellation()
-        let renderedNSImage = renderNSImage(from: currentImage)
+        let renderedCGImage = renderCGImage(from: currentImage)
         try Task.checkCancellation()
 
         let totalRenderElapsed = Date().timeIntervalSince(renderStart)
@@ -2247,7 +2269,7 @@ actor CoreImageProcessor {
 
         return RenderResult(
             image: currentImage,
-            nsImage: renderedNSImage,
+            cgImage: renderedCGImage,
             appliedNames: appliedNames,
             skippedNames: skippedNames,
             visionLatencySec: visionElapsed,
@@ -2258,7 +2280,7 @@ actor CoreImageProcessor {
     /// Renders a pro darkroom rubylith mask overlay (Icon Vermilion `#E8452C` @ 42% alpha) over `displayImage`
     /// for visual inspection of any Vision (`subject`, `background`, `face`), gradient (`top`), or pure-GPU
     /// (`highlights`, `shadows`, `color:<band>`) target mask.
-    func renderMaskOverlayImage(
+    public func renderMaskOverlayCGImage(
         for target: String,
         over displayImage: CIImage,
         maskSourceID: UUID? = nil,
@@ -2268,7 +2290,7 @@ actor CoreImageProcessor {
         depthMask: DepthRangeMask? = nil,
         objectMask: ObjectLayerMask? = nil,
         showDepthHeatmap: Bool = false
-    ) -> NSImage? {
+    ) -> CGImage? {
         let extent = displayImage.extent
         guard !extent.isEmpty else { return nil }
 
@@ -2286,7 +2308,7 @@ actor CoreImageProcessor {
         if (showDepthHeatmap || target == "depth:map"),
            let activeDepthMap,
            let heatmap = MetalFilterEngine.shared.renderDepthHeatmap(depthMap: activeDepthMap, extent: extent) {
-            return renderNSImage(from: heatmap)
+            return renderCGImage(from: heatmap)
         }
 
         let visionInput = maskSourceImage ?? displayImage
@@ -2419,23 +2441,18 @@ actor CoreImageProcessor {
             return nil
         }
 
-        return renderNSImage(from: blended)
+        return renderCGImage(from: blended)
     }
 
-    /// Renders a `CIImage` into an `NSImage` for display in SwiftUI.
-    func renderNSImage(from ciImage: CIImage) -> NSImage? {
+    /// Renders a `CIImage` into a platform-neutral `CGImage`.
+    public func renderCGImage(from ciImage: CIImage) -> CGImage? {
         let targetExtent = ciImage.extent.isInfinite
             ? CGRect(x: 0, y: 0, width: 1024, height: 1024)
             : ciImage.extent
 
-        guard !targetExtent.isEmpty,
-              let cgImage = context.createCGImage(ciImage, from: targetExtent) else {
+        guard !targetExtent.isEmpty else {
             return nil
         }
-
-        return NSImage(
-            cgImage: cgImage,
-            size: NSSize(width: cgImage.width, height: cgImage.height)
-        )
+        return context.createCGImage(ciImage, from: targetExtent)
     }
 }

@@ -6,6 +6,7 @@ import Photos
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
+import PromptRoomCore
 
 @MainActor
 @Observable
@@ -1806,12 +1807,7 @@ final class StudioViewModel {
     }
 
     private static func makeProxyCIImage(from image: CIImage, maxDimension: CGFloat = 1280) -> CIImage {
-        let ext = image.extent
-        guard !ext.isEmpty, ext.width.isFinite, ext.height.isFinite else { return image }
-        let maxSide = max(ext.width, ext.height)
-        guard maxSide > maxDimension else { return image }
-        let scale = maxDimension / maxSide
-        return image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        EditTimelineEngine.makeProxyCIImage(from: image, maxDimension: maxDimension)
     }
 
     private func setNewBaseImage(_ ciImage: CIImage, name: String) {
@@ -3576,13 +3572,7 @@ final class StudioViewModel {
         }
     }
 
-    private struct TimelineSegment: Sendable {
-        let baseImage: CIImage
-        let maskSourceID: UUID
-        let maskSourceImage: CIImage
-        let cropRect: NormalizedRect?
-        let steps: [FilterStep]
-    }
+    private typealias TimelineSegment = EditTimelineEngine.Segment
 
     private func buildTimelineEvalSegments(
         original: CIImage,
@@ -3641,24 +3631,11 @@ final class StudioViewModel {
         _ segments: [TimelineSegment],
         fallbackBase: CIImage
     ) async throws -> (CIImage, NSImage?) {
-        guard let seg = segments.first else {
-            let ns = await CoreImageProcessor.shared.renderNSImage(from: fallbackBase)
-            return (fallbackBase, ns)
-        }
-
-        if seg.steps.isEmpty {
-            let ns = await CoreImageProcessor.shared.renderNSImage(from: seg.baseImage)
-            return (seg.baseImage, ns)
-        }
-
-        let result = try await CoreImageProcessor.shared.applyAndRender(
-            steps: seg.steps,
-            to: seg.baseImage,
-            maskSourceID: seg.maskSourceID,
-            maskSourceImage: seg.maskSourceImage,
-            cropRect: seg.cropRect
+        let (image, cgImage) = try await EditTimelineEngine.evaluate(
+            segments: segments,
+            fallbackBase: fallbackBase
         )
-        return (result.image, result.nsImage)
+        return (image, cgImage?.platformImage)
     }
 
     // MARK: - Reset, Clipboard Copy & Multi-Format Export (JPEG / HEIC / PNG)
@@ -3725,23 +3702,7 @@ final class StudioViewModel {
     }
 
     nonisolated static func encodeCGImage(_ cgImg: CGImage, format: ImageExportFormat, quality: Double) -> Data? {
-        let utType: UTType = switch format {
-        case .jpeg: .jpeg
-        case .heic: .heic
-        case .png: .png
-        }
-
-        let mutable = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(mutable as CFMutableData, utType.identifier as CFString, 1, nil) else {
-            return nil
-        }
-        var options: [CFString: Any] = [:]
-        if format.supportsQuality {
-            options[kCGImageDestinationLossyCompressionQuality] = max(0.3, min(1.0, quality))
-        }
-        CGImageDestinationAddImage(dest, cgImg, options as CFDictionary)
-        guard CGImageDestinationFinalize(dest) else { return nil }
-        return mutable as Data
+        ImageExportEncoder.encode(cgImg, format: format, quality: quality)
     }
 
     func encodeCurrentImage(format: ImageExportFormat, quality: Double) -> Data? {

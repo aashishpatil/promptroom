@@ -1,6 +1,7 @@
 import AppKit
 import CoreImage
 import SwiftUI
+import PromptRoomCore
 
 private struct RenderBatchJob: Decodable {
     let id: String

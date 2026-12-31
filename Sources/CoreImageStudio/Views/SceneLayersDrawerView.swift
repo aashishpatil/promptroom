@@ -1,4 +1,5 @@
 import SwiftUI
+import PromptRoomCore
 
 // MARK: - Collapsible Left Drawer (Scene Layers: Foundation, NB3 Depth, NB3 Objects, Manual Region + My Looks)
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import PromptRoomCore
 
 // MARK: - Prompt-to-Pipeline Node Card (Prompt Provenance + Split Latency + Expandable { } Trace)
 
