@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>PromptRoom — Local Core Image &amp; Metal Photo Editor for macOS</title>
+  <meta name="description" content="A macOS photo editor that translates plain-English prompts into editable Apple Core Image and Metal filter chains, running locally on Apple Silicon with a fine-tuned Gemma 4 model.">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./">
+        <img src="icon.png" alt="" width="28" height="28">
+        <span>PromptRoom</span>
+      </a>
+      <nav class="top-nav" aria-label="Primary">
+        <ul>
+          <li><a href="#demo">Demo</a></li>
+          <li><a href="#features">Features</a></li>
+          <li><a href="#behind-the-scenes">Behind the Scenes</a></li>
+          <li><a href="#build">Build from Source</a></li>
+          <li><a href="https://github.com/aashishpatil/promptroom">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <section class="hero" aria-labelledby="hero-heading">
+      <div class="hero-title-row">
+        <img
+          class="hero-icon"
+          src="icon.png"
+          alt="PromptRoom macOS application icon"
+          width="72"
+          height="72"
+          fetchpriority="high"
+        >
+        <div>
+          <h1 id="hero-heading">PromptRoom</h1>
+          <p class="hero-meta">Apple Silicon · macOS 14.0+ · Signed &amp; Apple Notarized</p>
+        </div>
+      </div>
+
+      <p class="hero-lead">
+        A macOS photo editor that translates plain-English prompts into editable Apple Core Image and Metal filter chains, running locally on Apple Silicon with a fine-tuned Gemma 4 model.
+      </p>
+
+      <div class="cta-row">
+        <a
+          class="btn btn-primary"
+          href="https://github.com/aashishpatil/promptroom/releases/latest/download/PromptRoom.dmg"
+        >
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span>Download PromptRoom.dmg</span>
+        </a>
+
+        <a class="btn btn-secondary" href="https://github.com/aashishpatil/promptroom">
+          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a10.97 10.97 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.24 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.42.36.79 1.06.79 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"></path>
+          </svg>
+          <span>View Source on GitHub</span>
+        </a>
+      </div>
+
+      <div class="download-sublinks">
+        <span class="release-pill" id="release-meta">Latest: v1.0.1 · ~73 MB</span>
+        <a href="https://github.com/aashishpatil/promptroom/releases">All Releases</a>
+        <a href="https://github.com/aashishpatil/promptroom/releases/latest/download/PromptRoom.dmg.sha256">SHA-256 Checksum</a>
+        <a href="privacy.html">Privacy</a>
+      </div>
+    </section>
+
+    <section id="demo" aria-labelledby="demo-heading">
+      <div class="video-section-head">
+        <h2 id="demo-heading">Demo Video</h2>
+        <a href="https://youtu.be/HNCNNkKuw_0">Watch on YouTube</a>
+      </div>
+
+      <div class="video-card">
+        <div class="video-frame">
+          <iframe
+            id="demo-player"
+            src="https://www.youtube-nocookie.com/embed/HNCNNkKuw_0?rel=0"
+            title="PromptRoom macOS photo editor demo video"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            referrerpolicy="strict-origin-when-cross-origin"
+            allowfullscreen
+          ></iframe>
+        </div>
+
+        <div class="chapter-bar">
+          <p class="chapter-heading">Jump to chapter</p>
+          <ul class="chapter-list" role="list">
+            <li>
+              <button type="button" class="chapter-btn" data-start="14" aria-pressed="false">
+                <span class="chapter-time">0:14</span>
+                <span>Fine Tune Manually</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="chapter-btn" data-start="28" aria-pressed="false">
+                <span class="chapter-time">0:28</span>
+                <span>Generative Edits</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="chapter-btn" data-start="46" aria-pressed="false">
+                <span class="chapter-time">0:46</span>
+                <span>Tune Individual Layers (Local or AI)</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="chapter-btn" data-start="83" aria-pressed="false">
+                <span class="chapter-time">1:23</span>
+                <span>Tune Dynamic AI Gen Masks</span>
+              </button>
+            </li>
+          </ul>
+          <noscript>
+            <p class="chapter-fallback">
+              Direct chapter links on YouTube:
+              <a href="https://youtu.be/HNCNNkKuw_0?t=14">Fine Tune Manually (0:14)</a> ·
+              <a href="https://youtu.be/HNCNNkKuw_0?t=28">Generative Edits (0:28)</a> ·
+              <a href="https://youtu.be/HNCNNkKuw_0?t=46">Tune Individual Layers (0:46)</a> ·
+              <a href="https://youtu.be/HNCNNkKuw_0?t=83">Tune Dynamic AI Gen Masks (1:23)</a>
+            </p>
+          </noscript>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" aria-labelledby="features-heading">
+      <h2 id="features-heading">What PromptRoom Does</h2>
+
+      <div class="card-grid">
+        <article class="card">
+          <h3>Access over 120 image filters on your Mac</h3>
+          <p>
+            Your Mac ships with over 120 image editing filters. It's hard to know every filter available. PromptRoom lets you describe the look you want and translates your prompt into Core Image and custom Metal filters that run locally on your Mac.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Hand-tune selected filters</h3>
+          <p>
+            AI image editing can sometimes be imprecise. Once filters are selected, you can fine-tune them with sliders until you get the exact look you want—and layer or toggle individual filters on and off with a click.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Selective Editing</h3>
+          <ul>
+            <li>Prompts and filters can be applied to the whole image or to automatic masks (Face, Subject, Pet, Background, Sky, …), with 1-click mask inversion.</li>
+            <li>A lasso tool lets you select specific areas of an image to apply filters to.</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>Optional Generative Editing</h3>
+          <div>
+            <p>While all of the above runs locally on your Mac, you can optionally layer generative editing with a Gemini API key:</p>
+            <ul>
+              <li>Select dynamic masks (for example, <code>"All boats"</code>) or depth layers that would be tedious to mask manually, then adjust them with local filters.</li>
+              <li>Run generative edits on the whole image or inside a lasso selection.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="card">
+          <h3>For the Creator or Developer</h3>
+          <p>
+            Once you have the look, copy the JSON or Swift code to reconstruct the Core Image filter chain in your own app.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section id="behind-the-scenes" aria-labelledby="behind-heading">
+      <h2 id="behind-heading">Behind the Scenes &amp; Motivation</h2>
+      <div class="prose-card">
+        <p>
+          A local Gemma 4 model was fine-tuned on Apple's <code>CIFilter</code> (Core Image Filter) API and custom Metal shaders. Gemma translates your prompt into filter calls—including identifying which masks to apply them to.
+        </p>
+        <p>
+          Gemma was also tuned to act as a router, deciding whether an edit can be handled locally or requires generative APIs (Gemini Nano Banana 3). Google Antigravity and Gemini were primarily used to fine-tune Gemma and build the app.
+        </p>
+        <p>
+          <strong>Motivation:</strong> I was looking to learn fine-tuning with a useful project. I had used <code>CIFilter</code> many years back and found the documentation challenging to use. The initial idea was to build a chat interface over the <code>CIFilter</code> docs, and it evolved into an app.
+        </p>
+      </div>
+    </section>
+
+    <section id="requirements" aria-labelledby="requirements-heading">
+      <h2 id="requirements-heading">Requirements &amp; First Launch</h2>
+      <ul class="req-list" role="list">
+        <li><strong>Mac:</strong> Apple Silicon (16 GB+ unified memory recommended)</li>
+        <li><strong>OS:</strong> macOS 14.0 (Sonoma) or later</li>
+        <li><strong>Local model:</strong> On first launch, the app downloads the ~5.1 GB <code>mlx-community/gemma-4-e4b-it-4bit</code> base model from Hugging Face into your local cache. Manual filters, masks, and optional Gemini edits work immediately while it downloads.</li>
+        <li><strong>Gemini API key (optional):</strong> Stored locally in your macOS Keychain and only sent to Google's Gemini API when you run generative features.</li>
+      </ul>
+    </section>
+
+    <section id="build" aria-labelledby="build-heading">
+      <h2 id="build-heading">Building from Source</h2>
+      <p class="muted-note">
+        Requires Xcode 16+ (macOS 14+ SDK) and <a href="https://github.com/yonaskolb/XcodeGen">XcodeGen</a>.
+      </p>
+
+      <figure class="code-figure">
+        <div class="code-bar">
+          <figcaption id="build-cmd-label">Build &amp; run locally</figcaption>
+          <button type="button" class="copy-btn" data-copy="build-commands">Copy</button>
+        </div>
+        <pre class="code-block" role="region" aria-labelledby="build-cmd-label" tabindex="0"><code id="build-commands">git clone https://github.com/aashishpatil/promptroom.git
+cd promptroom
+brew install xcodegen
+./scripts/fetch_adapter.sh
+xcodegen generate
+open PromptRoom.xcodeproj</code></pre>
+      </figure>
+
+      <p class="muted-note-compact">
+        Select the <strong>PromptRoom</strong> scheme and build/run (<code>⌘R</code>). If you edit <code>Shaders/PromptRoomKernels.metal</code>, recompile the Metal library with <code>./scripts/compile_shaders.sh</code>.
+      </p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>
+        Source licensed under <a href="https://github.com/aashishpatil/promptroom/blob/main/LICENSE">Apache 2.0</a>.
+        Gemma 4 weights &amp; adapter subject to the <a href="https://ai.google.dev/gemma/terms">Gemma Terms of Use</a>.
+      </span>
+      <div class="footer-links">
+        <a href="https://github.com/aashishpatil/promptroom">Source Code</a>
+        <a href="https://github.com/aashishpatil/promptroom/releases">Releases</a>
+        <a href="privacy.html">Privacy</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const player = document.getElementById("demo-player");
+      const chapterButtons = document.querySelectorAll(".chapter-btn");
+
+      chapterButtons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const startSec = btn.getAttribute("data-start");
+          if (!player || !startSec) return;
+          chapterButtons.forEach((b) => b.setAttribute("aria-pressed", "false"));
+          btn.setAttribute("aria-pressed", "true");
+          player.src = `https://www.youtube-nocookie.com/embed/HNCNNkKuw_0?start=${encodeURIComponent(startSec)}&autoplay=1&rel=0`;
+        });
+      });
+
+      document.querySelectorAll(".copy-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const targetId = btn.getAttribute("data-copy");
+          const el = targetId ? document.getElementById(targetId) : null;
+          if (!el || !navigator.clipboard) return;
+          try {
+            await navigator.clipboard.writeText(el.textContent.trim());
+            const prev = btn.textContent;
+            btn.textContent = "Copied";
+            setTimeout(() => {
+              btn.textContent = prev;
+            }, 1600);
+          } catch (_) {}
+        });
+      });
+
+      const releaseMeta = document.getElementById("release-meta");
+      if (releaseMeta) {
+        fetch("https://api.github.com/repos/aashishpatil/promptroom/releases/latest", {
+          headers: { Accept: "application/vnd.github+json" }
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (!data || !data.tag_name) return;
+            const dmg = Array.isArray(data.assets)
+              ? data.assets.find((a) => a.name === "PromptRoom.dmg")
+              : null;
+            const sizePart = dmg && dmg.size
+              ? ` · ${(dmg.size / (1024 * 1024)).toFixed(1)} MB`
+              : "";
+            releaseMeta.textContent = `Latest: ${data.tag_name}${sizePart}`;
+          })
+          .catch(() => {});
+      }
+    })();
+  </script>
+</body>
+</html>

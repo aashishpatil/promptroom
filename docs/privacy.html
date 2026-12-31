@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Privacy Policy | PromptRoom</title>
+  <meta name="description" content="PromptRoom privacy policy: on-device Core Image, Metal, Vision, and Gemma 4 processing, plus optional BYOK Gemini API usage.">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./">
+        <img src="icon.png" alt="" width="28" height="28">
+        <span>PromptRoom</span>
+      </a>
+      <nav class="top-nav" aria-label="Primary">
+        <ul>
+          <li><a href="./">Overview</a></li>
+          <li><a href="https://github.com/aashishpatil/promptroom/releases/latest/download/PromptRoom.dmg">Download</a></li>
+          <li><a href="https://github.com/aashishpatil/promptroom">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <section class="hero" aria-labelledby="privacy-heading">
+      <div>
+        <h1 id="privacy-heading">Privacy Policy</h1>
+        <p class="hero-meta">Last updated: December 2026</p>
+      </div>
+      <p class="hero-lead">PromptRoom is designed to run locally by default.</p>
+    </section>
+
+    <section aria-labelledby="on-device">
+      <div class="prose-card">
+        <h2 id="on-device">1. On-Device Processing</h2>
+        <p>All Core Image filters, custom Metal shaders, Vision masks (Face, Subject, Pet, Background), lasso masks, and local Gemma 4 prompt planning run locally on your Mac.</p>
+        <p>When using local filters or <strong>Local Only</strong> mode, your photos and prompts do not leave your device.</p>
+
+        <h2>2. Optional Generative Features (BYOK Gemini)</h2>
+        <p>Generative image edits, depth masks, and object layers via Gemini APIs are off until you add your own Gemini API key.</p>
+        <p>Your API key is stored locally in your macOS Keychain and sent directly from your Mac to Google's <code>generativelanguage.googleapis.com</code> endpoint only when you run a generative feature.</p>
+        <p>You can enable <em>"Ask before sending photo to Gemini in Auto mode"</em> in Settings (<code>⌘,</code>) or switch to <strong>Local Only</strong> mode at any time.</p>
+
+        <h2>3. One-Time Model Download</h2>
+        <p>On first launch (if not already cached), PromptRoom downloads the <code>mlx-community/gemma-4-e4b-it-4bit</code> base model from Hugging Face Hub into your local Hugging Face cache directory. No personal data or photos are sent during this download.</p>
+
+        <h2>4. No Analytics or Tracking</h2>
+        <p>PromptRoom includes no telemetry, crash analytics, or usage tracking.</p>
+
+        <h2>5. Contact</h2>
+        <p>For privacy or security questions, open an issue at <a href="https://github.com/aashishpatil/promptroom/issues">github.com/aashishpatil/promptroom/issues</a>.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <a href="./">← Back to PromptRoom</a>
+      <div class="footer-links">
+        <a href="https://github.com/aashishpatil/promptroom">Source Code</a>
+        <a href="https://github.com/aashishpatil/promptroom/releases">Releases</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
